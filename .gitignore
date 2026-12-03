@@ -1,0 +1,11 @@
+# installed packages and builds
+node_modules/
+dist/
+
+# local settings (never pushed)
+*.local
+.env.local
+.env.*.local
+
+# Office lock files
+~$*

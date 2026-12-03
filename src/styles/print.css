@@ -1,0 +1,175 @@
+/* styles/print.css — invoices, challans and the driver's delivery sheet. Documents are drawn into #print-root; when printing, the
+   app is hidden and only #print-root shows. Invoice copies are a page each; challan copies are half an A4 sheet each. */
+
+@media print {
+  html, body { background: #fff !important; height: auto !important; }
+  #root { display: none !important; }
+  #print-root { display: block !important; }
+}
+
+.doc {
+  --doc-ink: #0f172a;
+  --doc-muted: #475569;
+  --doc-line: #94a3b8;
+  --doc-navy: #122C41;
+  color: var(--doc-ink);
+  font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.35;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.doc.paper-A4 { font-size: 10.5pt; }
+.doc-page { position: relative; page-break-after: always; break-after: page; display: flex; flex-direction: column; }
+/* fill the printable height so the signature lines sit at the foot of each copy */
+.doc.paper-A5 .doc-page { min-height: 192mm; }
+.doc.paper-A4 .doc-page { min-height: 270mm; }
+.doc.landscape .doc-page { min-height: 0; }
+.doc-page:last-child { page-break-after: auto; break-after: auto; }
+
+.doc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 4mm; padding-bottom: 3mm; border-bottom: 1.5pt solid var(--doc-navy); }
+.doc-seller { display: flex; gap: 3mm; align-items: flex-start; min-width: 0; }
+.doc-logo { max-width: 26mm; max-height: 16mm; object-fit: contain; }
+.doc-logo.wide { max-width: 70mm; }
+.doc-seller-name { font-size: 1.45em; font-weight: 800; color: var(--doc-navy); line-height: 1.15; }
+.doc-seller-lines { color: var(--doc-muted); font-size: .92em; white-space: pre-line; }
+.doc-title-box { text-align: right; flex-shrink: 0; }
+.doc-title { font-size: 1.5em; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: var(--doc-navy); }
+.doc-copy { display: inline-block; margin-top: 1mm; padding: .6mm 2.4mm; border: .8pt solid var(--doc-navy); border-radius: 2mm; font-size: .85em; font-weight: 700; }
+.doc-stamp { display: inline-block; margin-top: 1.5mm; padding: .6mm 2.4mm; border: 1.2pt solid #b91c1c; color: #b91c1c; font-weight: 900; letter-spacing: .12em; font-size: .9em; }
+
+/* invoice letterhead (app/docs.jsx InvoiceHead): name or wide logo, address, contacts; the title in a box; a strip
+   with brand, FSSAI, GSTIN (tax invoices only) and PAN. The colour comes from Settings → Printing (--doc-navy). */
+.lh-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 4mm; }
+.lh-brand { flex: 1; min-width: 0; }
+.lh-name-row { display: flex; align-items: center; gap: 3mm; }
+.lh-logo { max-width: 24mm; max-height: 15mm; object-fit: contain; }
+.lh-logo-wide { display: block; max-width: min(85mm, 100%); max-height: 19mm; object-fit: contain; object-position: left center; margin-bottom: .8mm; }
+.lh-name { font-size: 1.75em; font-weight: 800; color: var(--doc-navy); line-height: 1.1; }
+.lh-lines { white-space: pre-line; margin-top: .6mm; }
+.lh-title { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 1mm; text-align: right; }
+.lh-title .doc-copy { margin-top: 0; }
+.lh ~ .doc-meta { grid-template-columns: 1.25fr 1fr; }          /* the bill-to box gets the room it needs */
+.lh-title-box { display: inline-block; background: var(--doc-navy); color: #fff; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 1.3mm 3.4mm; border-radius: 1.5mm; font-size: 1.1em; }
+.lh-strip { display: flex; flex-wrap: wrap; gap: .6mm 6mm; margin-top: 2mm; padding: 1.4mm 0; border-top: 1.5pt solid var(--doc-navy); border-bottom: .8pt solid var(--doc-line); }
+.lh-strip b { color: var(--doc-navy); }
+.lh + .doc-meta { margin-top: 2.5mm; }
+.inv-declaration { margin-top: 2.5mm; font-size: .86em; color: var(--doc-muted); font-style: italic; }
+.inv-terms { margin-top: 2mm; font-size: .86em; }
+.inv-terms ul { margin: .4mm 0 0; padding-left: 4.5mm; }
+.inv-eoe { display: block; text-align: right; font-weight: 700; margin-top: -3.6mm; }
+.doc-sign.receiver { text-align: left; }
+.doc-box .licence { font-size: .9em; }
+.inv-cans { margin-top: 2.2mm; font-size: .9em; padding: 1.4mm 2.4mm; }
+.inv-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 4mm; }
+.inv-foot .doc-sign { min-width: 0; }
+.inv-foot .doc-sign:last-child { justify-self: end; min-width: 40mm; }
+.inv-foot .doc-sign.receiver { justify-self: start; min-width: 40mm; }
+.inv-foot .doc-thanks { white-space: nowrap; text-align: center; font-size: .92em; }
+/* A5: a little tighter, so one copy of a usual bill stays on one A5 page */
+.doc.paper-A5 .doc-page { font-size: .95em; }
+.doc.paper-A5 .lh-logo-wide { max-height: 13mm; }
+.doc.paper-A5 .lh-strip { margin-top: 1.5mm; }
+.doc.paper-A5 .lh-name { font-size: 1.6em; }
+.doc.paper-A5 .doc-meta { margin: 2.2mm 0; }
+.doc.paper-A5 .doc-box { padding: 1.6mm 2.2mm; }
+.doc.paper-A5 .doc-table th, .doc.paper-A5 .doc-table td { padding: 1mm 1.6mm; }
+.doc.paper-A5 .doc-bottom { margin-top: 2mm; }
+.doc.paper-A5 .doc-sign .line { margin-top: 5.5mm; }
+.doc.paper-A5 .doc-foot { padding-top: 2.5mm; }
+.doc.paper-A5 .lh-strip { gap: .4mm 4mm; font-size: .92em; padding: 1.1mm 0; }
+.doc.paper-A5 .inv-cans { padding: 1mm 2mm; font-size: .84em; }
+.doc.paper-A5 .doc-words { font-size: .86em; }
+.doc.paper-A5 .doc-words .doc-box { padding: 1.2mm 2mm; }
+.doc.paper-A5 .inv-declaration, .doc.paper-A5 .inv-terms { margin-top: 1.6mm; font-size: .82em; }
+
+.doc-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 3mm 0; }
+.doc-box { border: .8pt solid var(--doc-line); border-radius: 1.5mm; padding: 2mm 2.6mm; }
+.doc-box-label { font-size: .78em; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--doc-muted); margin-bottom: .8mm; }
+.doc-box b { font-size: 1.05em; }
+.doc-kv { display: grid; grid-template-columns: max-content 1fr; gap: .4mm 3mm; }
+.doc-kv span:nth-child(odd) { color: var(--doc-muted); }
+.doc-kv span:nth-child(even) { font-weight: 600; }
+.pre { white-space: pre-line; }
+
+table.doc-table { width: 100%; border-collapse: collapse; margin-top: 1mm; }
+.doc-table th { background: var(--doc-navy); color: #fff; font-weight: 700; font-size: .86em; text-align: left; padding: 1.4mm 1.8mm; }
+.doc-table td { padding: 1.4mm 1.8mm; border-bottom: .6pt solid #cbd5e1; vertical-align: top; }
+.doc-table .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.doc-table .c { text-align: center; }
+.doc-table .sub { display: block; color: var(--doc-muted); font-size: .85em; }
+
+.doc-bottom { display: grid; grid-template-columns: 1fr minmax(48mm, auto); gap: 4mm; margin-top: 3mm; align-items: start; }
+.doc-totals { display: grid; grid-template-columns: 1fr auto; gap: .6mm 4mm; }
+.doc-totals span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+.doc-totals .grand { font-size: 1.25em; font-weight: 900; color: var(--doc-navy); border-top: 1pt solid var(--doc-navy); padding-top: 1mm; margin-top: .6mm; }
+.doc-words { font-size: .9em; }
+.doc-words b { display: block; }
+.doc-foot { margin-top: auto; padding-top: 4mm; display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; font-size: .9em; }
+.doc-sign { text-align: center; min-width: 45mm; }
+.doc-sign .line { border-top: .8pt solid var(--doc-ink); margin-top: 11mm; padding-top: 1mm; }
+.doc-thanks { font-weight: 700; color: var(--doc-navy); }
+
+/* delivery challan (app/docs.jsx ChallanCopy): each copy is HALF an A4 sheet (= A5 turned sideways). On A4 the Customer
+   copy is the top half and the Office copy the bottom half, with a dashed line to cut along; the 6 mm page margin
+   (app/printing.jsx) puts that line in the middle of the sheet: 6 + 142 mm. On A5 paper each copy is its own sheet. */
+.doc.challan { font-size: 8pt; line-height: 1.32; }
+.ch-sheet { break-after: page; page-break-after: always; }
+.ch-sheet:last-child { break-after: auto; page-break-after: auto; }
+.ch { position: relative; display: flex; flex-direction: column; min-height: 142mm; padding: 1mm 2mm 4mm; box-sizing: border-box; break-inside: avoid; page-break-inside: avoid; }
+.doc.paper-A5 .ch { min-height: 135mm; padding-bottom: 1mm; }
+.ch.cut { border-top: .6pt dashed #94a3b8; padding-top: 4mm; }
+.ch.cut::before { content: 'cut here'; position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%); background: #fff; padding: 0 2mm; font-size: 6.5pt; line-height: 1; color: #64748b; }
+.ch-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 4mm; padding-bottom: 1.3mm; border-bottom: 1.2pt solid var(--doc-navy); }
+.ch-seller { display: flex; gap: 2.5mm; align-items: center; min-width: 0; }
+.ch-logo { max-width: 22mm; max-height: 11mm; object-fit: contain; }
+.ch-logo.wide { max-width: 55mm; }
+.ch-seller-name { font-size: 1.45em; font-weight: 800; color: var(--doc-navy); line-height: 1.15; }
+.ch-seller-line { color: var(--doc-muted); font-size: .88em; }
+.ch-title { text-align: right; flex-shrink: 0; white-space: nowrap; }
+.ch-title > div:first-child b { font-size: 1.3em; font-weight: 900; color: var(--doc-navy); text-transform: uppercase; letter-spacing: .03em; }
+.ch-copy { margin-left: 1.5mm; font-size: .9em; font-weight: 700; color: var(--doc-muted); text-transform: uppercase; }
+.ch-stamp { margin-left: 1.5mm; font-weight: 900; color: #b91c1c; letter-spacing: .06em; }
+.ch-no { font-size: 1.1em; }
+.ch-mid { display: grid; grid-template-columns: 53fr 47fr; gap: 3mm; margin: 2mm 0; align-items: start; }
+.ch-mid.with-qr { grid-template-columns: 53fr 47fr 19mm; }
+.ch-drop { border: 1.2pt solid var(--doc-navy); border-radius: 1.5mm; padding: 1.4mm 2.4mm 1.8mm; }
+.ch-label { font-size: .8em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--doc-muted); }
+.ch-shop { font-size: 1.45em; font-weight: 800; line-height: 1.2; }
+.ch-refs { display: grid; grid-template-columns: max-content 1fr; gap: .2mm 3mm; padding-top: .6mm; }
+.ch-refs span:nth-child(odd) { color: var(--doc-muted); }
+.ch-refs span:nth-child(even) { font-weight: 700; }
+.ch-qr { text-align: center; font-size: .8em; color: var(--doc-muted); }
+.ch-qr img { display: block; width: 19mm; height: 19mm; }
+table.ch-items { width: 100%; border-collapse: collapse; }
+.ch-items th { background: var(--doc-navy); color: #fff; font-size: .92em; font-weight: 700; text-align: left; padding: .9mm 1.6mm; }
+.ch-items td { padding: .75mm 1.6mm; border-bottom: .5pt solid #cbd5e1; }
+.ch-items .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ch-items .c { text-align: center; }
+.ch-items td.name { font-weight: 700; }
+.ch-notes { margin-top: 2mm; padding: 1.2mm 2mm; background: #f1f5f9; border: .5pt solid #cbd5e1; }
+.ch-foot { margin-top: auto; padding-top: 3mm; }
+.ch-sign { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 6mm; margin-top: 8mm; }
+.ch-sign span { border-top: .6pt solid var(--doc-ink); padding-top: .8mm; color: var(--doc-muted); font-size: .88em; }
+
+/* driver's delivery sheet (A4 portrait, like the client's paper sheet): compact lines, ruled cells to write in */
+.doc.sheet { font-size: 8.2pt; }
+.doc.sheet .doc-page { min-height: 0; }
+.sheet-meta { grid-template-columns: repeat(4, max-content 1fr); margin: 2.5mm 0; }
+.sheet-table { table-layout: auto; }
+.sheet-table th, .sheet-table td { border: .6pt solid #94a3b8; padding: .8mm 1mm; }
+.sheet-table th { font-size: .9em; }
+.sheet-table th small { font-weight: 500; opacity: .85; }
+.sheet-table td { height: 8.5mm; vertical-align: middle; }
+.sheet-table td.small { font-size: .85em; }
+.sheet-table .fill { width: 13mm; }
+.sheet-table tr.spare td { height: 7mm; }
+.sheet-table thead { display: table-header-group; }          /* the headings again on every page */
+.sheet-table tr { break-inside: avoid; page-break-inside: avoid; }
+.sheet-total td { background: #eef2f7; border-top: 1.2pt solid var(--doc-navy); }
+.sheet-foot { align-items: flex-end; }
+.sheet-cash { margin-top: 2mm; font-weight: 600; }
+
+/* on screen: the preview inside the print dialog of the app */
+@media screen {
+  #print-root.previewing { display: block; position: fixed; left: -10000px; top: 0; width: 210mm; }
+}
