@@ -1,0 +1,97 @@
+/* styles/shell.css — the ApoCorp Finance frame (components/AppLayout.jsx): dark side menu with the logo on top, a white
+   top bar with the company name, "Search… Ctrl K" and the user, and on narrow screens a slide-out menu plus a
+   bottom bar with the everyday jobs.
+   Laptop ≥ 1280 px: full menu · tablet sideways 1024–1279 px: icon rail, opens over the page · upright < 1024 px: drawer */
+
+.app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; background: var(--bg); }
+.app-main { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden; }
+.app-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 24px; background: var(--page); -webkit-overflow-scrolling: touch; }
+.page { max-width: 1360px; margin: 0 auto; container-type: inline-size; container-name: page; }
+
+/* ── side menu ── */
+.sb {
+  display: flex; flex-direction: column; flex-shrink: 0;
+  width: 250px; min-width: 250px; height: 100%;
+  background: var(--sidebar); overflow: hidden; z-index: 1200;
+  transition: width .22s ease, min-width .22s ease, transform .2s ease;
+}
+.sb-head { display: flex; align-items: center; gap: 6px; padding: 6px 12px 4px 20px; border-bottom: 1px solid rgba(255, 255, 255, .07); min-height: 72px; }
+/* the wordmark: about the weight of a heading, its left edge in line with the menu icons below, centred on « */
+.sb-logo { flex: 1; min-width: 0; display: flex; align-items: center; padding: 10px 0; }
+.sb-logo img { display: block; width: 116px; max-width: 100%; height: auto; opacity: .94; }
+.sb-toggle { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border: none; border-radius: 8px; background: none; color: rgba(255, 255, 255, .55); }
+.sb-toggle:hover { color: #fff; background: rgba(255, 255, 255, .07); }
+.sb-nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 12px; overscroll-behavior: contain; }
+.sb-nav::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .12); }
+.sb-section { font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .35); padding: 0 10px 10px; white-space: nowrap; }
+.sb-section + .sb-link, .sb-link + .sb-section { margin-top: 0; }
+.sb-gap { height: 14px; }
+.sb-link {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  min-height: 38px; margin-bottom: 2px; padding: 9px 10px;
+  border: none; border-radius: 8px; background: transparent; text-align: left; text-decoration: none;
+  color: rgba(255, 255, 255, .55); font-size: 13.5px; font-weight: 400;
+  transition: background .15s, color .15s;
+}
+.sb-link:hover { color: rgba(255, 255, 255, .85); background: rgba(255, 255, 255, .04); }
+.sb-link.sb-active { color: #fff; background: rgba(255, 255, 255, .09); font-weight: 600; }
+.sb-icon { display: flex; flex-shrink: 0; color: rgba(255, 255, 255, .45); }
+.sb-active .sb-icon { color: #93c5fd; }
+.sb-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sb-count { min-width: 22px; height: 20px; padding: 0 7px; border-radius: 10px; background: #fef3c7; color: #b45309; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.sb-foot { padding: 12px 12px calc(12px + var(--safe-bottom)); border-top: 1px solid rgba(255, 255, 255, .07); }
+.sb a:focus-visible, .sb button:focus-visible { outline: 2px solid #93c5fd; outline-offset: -2px; }
+
+/* icon rail (tablet held sideways) */
+.sb.is-collapsed { width: 68px; min-width: 68px; }
+.sb.is-collapsed .sb-head { justify-content: center; padding: 14px 0; }
+.sb.is-collapsed .sb-section { visibility: hidden; height: 6px; padding: 0; }
+.sb.is-collapsed .sb-link { justify-content: center; padding: 10px 0; }
+.sb.is-collapsed .sb-label, .sb.is-collapsed .sb-count { display: none; }
+
+/* ── top bar ── */
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; height: 60px; padding: 0 24px; background: #fff; border-bottom: 1px solid var(--line); }
+.topbar-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.topbar-company { font-size: 14px; font-weight: 600; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-search { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: var(--muted); font-size: 12.5px; }
+.topbar-search:hover { border-color: #cbd5e1; color: var(--ink); }
+.topbar-menu { display: none; padding: 7px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.topbar-right { display: flex; align-items: center; gap: 12px; }
+.gst-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px; background: var(--red-soft); color: var(--red); border: 1px solid #fecaca; font-size: 11.5px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
+.gst-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
+.user-btn { display: flex; align-items: center; gap: 10px; border: none; background: none; padding: 0; text-align: right; }
+.user-btn .who b { display: block; font-size: 13px; font-weight: 600; color: var(--ink); }
+.user-btn .who span { display: block; font-size: 11.5px; color: var(--muted); }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+.menu-pop { position: absolute; right: 0; top: calc(100% + 10px); min-width: 230px; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(15, 23, 42, .18); z-index: 1300; animation: fade .15s ease; text-align: left; }
+.menu-pop .menu-head { padding: 8px 12px 10px; border-bottom: 1px solid var(--line-2); margin-bottom: 4px; }
+.menu-pop .menu-head b { display: block; font-size: 13.5px; }
+.menu-pop .menu-head span { font-size: 12px; color: var(--muted); }
+.menu-pop button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--tap); padding: 8px 12px; border: none; border-radius: 8px; background: none; font-size: 13.5px; text-align: left; }
+.menu-pop button:hover { background: var(--line-2); }
+.menu-pop .danger { color: var(--red); }
+
+.scrim { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 1100; animation: fade .2s ease; }
+
+/* bottom bar with the everyday jobs (narrow screens) */
+.quickbar { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; height: calc(62px + var(--safe-bottom)); padding-bottom: var(--safe-bottom); background: #fff; border-top: 1px solid var(--line); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.quickbar button { border: none; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.quickbar button[aria-current='page'] { color: var(--primary); }
+
+/* tablet sideways: rail; the full menu slides over the page */
+.app.mode-rail .sb.is-open { position: fixed; left: 0; top: 0; bottom: 0; width: 250px; min-width: 250px; box-shadow: 0 0 40px rgba(0, 0, 0, .4); }
+.app.mode-rail .sb-placeholder { width: 68px; min-width: 68px; flex-shrink: 0; }
+
+/* upright tablet / phone: drawer + bottom bar */
+.app.mode-drawer .sb { position: fixed; top: 0; bottom: 0; left: 0; transform: translateX(-100%); }
+.app.mode-drawer .sb.is-open { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .4); }
+.app.mode-drawer .topbar-menu { display: inline-flex; }
+.app.mode-drawer .quickbar { display: grid; }
+.app.mode-drawer .app-content { padding: 14px 14px calc(76px + var(--safe-bottom)); }
+.app.mode-drawer .app-content.no-quickbar { padding-bottom: calc(14px + var(--safe-bottom)); }
+.app.mode-drawer .topbar { height: 54px; padding: 0 12px; }
+.app.mode-drawer .user-btn .who, .app.mode-drawer .topbar-search .label { display: none; }
+@media (max-width: 600px) {
+  .hide-phone { display: none !important; }
+  .app.mode-drawer .app-content { padding-left: 10px; padding-right: 10px; }
+}

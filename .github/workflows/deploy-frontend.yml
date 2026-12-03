@@ -1,0 +1,83 @@
+# Web app (React) → AWS S3 + CloudFront, on every push to "main" (FMCG-ERP-frontend). Pushes to other branches
+# (furqan, hanif …) deploy nothing.
+# Lint and the build run first; the build stops if the backend address (VITE_API_URL) is not set. If anything fails,
+# nothing is uploaded. Hashed files are cached for a year; index.html and the manifest are never cached, so every
+# device gets the new version on its next visit.
+#
+# One-time setup (DevOps) — full list in "erp44 Sales & Logistics - AWS Handover.docx":
+#   GitHub repo → Settings → Secrets and variables → Actions
+#     Secret:    AWS_DEPLOY_ROLE_ARN          IAM role trusted for this repo via GitHub OIDC
+#     Variables: AWS_REGION                   e.g. ap-south-1
+#                FRONTEND_BUCKET              the private S3 bucket behind CloudFront
+#                CLOUDFRONT_DISTRIBUTION_ID   the CloudFront distribution
+#                VITE_API_URL                 the backend address, e.g. https://api.sales.example.com
+#   Then add the web app address to the backend's CORS_ORIGINS.
+
+name: Deploy web app to AWS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-softserve-frontend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build (with the security policy)
+        env:
+          API_FROM_VARIABLE: ${{ vars.VITE_API_URL }}
+        run: |
+          # the repository variable wins over .env.production when it is set
+          if [ -n "$API_FROM_VARIABLE" ]; then export VITE_API_URL="$API_FROM_VARIABLE"; fi
+          npm run build
+
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Upload to S3
+        env:
+          BUCKET: s3://${{ vars.FRONTEND_BUCKET }}
+        run: |
+          # hashed files: cached for a year (old ones are kept so open screens keep working)
+          aws s3 sync dist/assets "$BUCKET/assets" --cache-control "public,max-age=31536000,immutable"
+          # everything else (icons, robots.txt): short cache; files no longer in the build are removed
+          aws s3 sync dist "$BUCKET" --exclude "assets/*" --exclude "index.html" --exclude "manifest.webmanifest" \
+            --cache-control "public,max-age=3600" --delete
+          # the page and the manifest: never cached
+          aws s3 cp dist/manifest.webmanifest "$BUCKET/manifest.webmanifest" --cache-control "no-cache" \
+            --content-type "application/manifest+json"
+          aws s3 cp dist/index.html "$BUCKET/index.html" --cache-control "no-cache" --content-type "text/html; charset=utf-8"
+
+      - name: Refresh CloudFront
+        run: |
+          aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
+            --paths "/" "/index.html" "/manifest.webmanifest"
