@@ -33,8 +33,13 @@ build stops if the address is missing.
 
 ## Deploying
 
-`.github/workflows/deploy-frontend.yml` lints, builds and uploads to S3 + CloudFront on every push to **main** only
-(pushes to other branches deploy nothing). One-time setup: "erp44 Sales & Logistics - AWS Handover.docx".
+Live on **Vercel** at https://fmcg.apocorptech.com (production = the `main` branch). `vercel.json` sends every page
+address to `index.html`, so opening or refreshing a page such as `/orders` works; it also keeps the hashed files in
+`assets/` cached for a year and adds the security headers. The build needs `VITE_API_URL` in Vercel → Settings →
+Environment Variables (the Azure API address).
+
+For AWS instead: `.github/workflows/deploy-frontend.yml` lints, builds and uploads to S3 + CloudFront on every push to
+**main** only (pushes to other branches deploy nothing). One-time setup: "erp44 Sales & Logistics - AWS Handover.docx".
 
 ## Branches
 
