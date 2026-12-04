@@ -83,6 +83,7 @@ export default function Shell() {
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
   const [pwOpen, setPwOpen] = useState(false)
+  const canChangePw = can('accounts.change_own_password')      // owners always; counter staff only if the owner allows it
   const [counts, setCounts] = useState({})
   const lastCount = useRef(0)
 
@@ -140,9 +141,11 @@ export default function Shell() {
         </nav>
 
         <div className="sb-foot">
-          <button type="button" className="sb-link" onClick={() => setPwOpen(true)} title="My account">
-            <span className="sb-icon"><Icon name="user" size={16} /></span><span className="sb-label">My account &amp; password</span>
-          </button>
+          {canChangePw && (
+            <button type="button" className="sb-link" onClick={() => setPwOpen(true)} title="My account">
+              <span className="sb-icon"><Icon name="user" size={16} /></span><span className="sb-label">My account &amp; password</span>
+            </button>
+          )}
           <button type="button" className="sb-link" onClick={signOut} title="Log out">
             <span className="sb-icon"><Icon name="logout" size={16} /></span><span className="sb-label">Log out</span>
           </button>
@@ -171,7 +174,7 @@ export default function Shell() {
                   <div style={{ position: 'fixed', inset: 0, zIndex: 1250 }} onClick={() => setMenu(false)} />
                   <div className="menu-pop" role="menu">
                     <div className="menu-head"><b>{company?.name}</b><span>{user?.username} · company code {company?.code}</span></div>
-                    <button type="button" role="menuitem" onClick={() => { setMenu(false); setPwOpen(true) }}><Icon name="key" size={16} />Change password</button>
+                    {canChangePw && <button type="button" role="menuitem" onClick={() => { setMenu(false); setPwOpen(true) }}><Icon name="key" size={16} />Change password</button>}
                     <button type="button" role="menuitem" className="danger" onClick={signOut}><Icon name="logout" size={16} />Log out</button>
                   </div>
                 </>
@@ -193,7 +196,7 @@ export default function Shell() {
         )}
       </div>
       <CommandPalette />
-      {pwOpen && <ChangePasswordModal onClose={() => setPwOpen(false)} />}
+      {pwOpen && canChangePw && <ChangePasswordModal onClose={() => setPwOpen(false)} />}
     </div>
   )
 }
