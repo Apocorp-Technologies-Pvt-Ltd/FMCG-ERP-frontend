@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react'
 import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './app/auth'
 import { PrintProvider } from './app/printing'
-import { REPORT_PERMS } from './app/menu'
+import { EXPENSE_PERMS, REPORT_PERMS } from './app/menu'
 import Shell from './app/Shell'
 import { Card, Loading, ToastProvider } from './app/ui'
 import Login from './pages/Login'
@@ -17,6 +17,7 @@ const TripDetail = lazy(() => import('./pages/TripDetail'))
 const Customers = lazy(() => import('./pages/Customers'))
 const CustomerForm = lazy(() => import('./pages/CustomerForm'))
 const Payments = lazy(() => import('./pages/Payments'))
+const Expenses = lazy(() => import('./pages/Expenses'))
 const Products = lazy(() => import('./pages/Products'))
 const Fleet = lazy(() => import('./pages/Fleet'))
 const Reports = lazy(() => import('./pages/Reports'))
@@ -85,6 +86,7 @@ const router = createBrowserRouter([
         { path: '/dispatch/trips/:id', element: page(TripDetail) },
       ], 'dispatch'),
       need(['ledger.view_payment', 'ledger.hand_over_payment'], 'see payments', [{ path: '/payments', element: page(Payments) }], 'payments'),
+      need(EXPENSE_PERMS, 'see expenses', [{ path: '/expenses', element: page(Expenses) }], 'expenses'),
       need(REPORT_PERMS, 'see reports', [{ path: '/reports', element: page(Reports) }], 'reports'),
       need(['masters.view_product'], 'see the products page', [{ path: '/products', element: page(Products) }]),
       need(['masters.view_driver'], 'see drivers and vehicles', [{ path: '/fleet', element: page(Fleet) }]),
