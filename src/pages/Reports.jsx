@@ -22,6 +22,8 @@ const INFO = {
   'challan-register': { title: 'Delivery challan register', text: 'Every delivery challan, its temperature and signed copy', icon: 'truck' },
   'pending-orders': { title: 'Pending orders', text: 'Not yet delivered or collected, oldest first', icon: 'clock' },
   'price-lists': { title: 'Customer price lists', text: 'Special rates next to the usual rate', icon: 'rupee' },
+  'expense-register': { title: 'Expense register', text: 'Every expense of a period and where the money came from', icon: 'receipt' },
+  'expenses-by-category': { title: 'Expenses by category', text: 'What the money went on, month by month', icon: 'receipt' },
 }
 const NUMERIC = ['money', 'qty', 'number']
 

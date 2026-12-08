@@ -48,7 +48,7 @@ export function AuthProvider({ children }) {
   const plan = state.company?.plan || null
   const can = useCallback((perm) => !plan?.blocked_perms?.includes(perm)
     && (state.user?.role === 'owner' || !!state.user?.perms?.includes(perm)), [state.user, plan])
-  // has('dispatch') … — a module of the company's plan (core/plans.py): 'dispatch', 'payments', 'reports'
+  // has('dispatch') … — a module of the company's plan (core/plans.py): 'dispatch', 'payments', 'reports', 'expenses'
   const has = useCallback((module) => !plan || !!plan.modules?.includes(module), [plan])
 
   const value = useMemo(() => ({

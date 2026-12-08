@@ -41,6 +41,8 @@ const P = {
   user: <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
   can: <><path d="M7 4h10" /><path d="M8 4v2.5c-1.8.7-3 2.4-3 4.5v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8c0-2.1-1.2-3.8-3-4.5V4" /><path d="M5 13h14" /></>,
   wallet: <><path d="M20 7H5a2 2 0 0 1 0-4h13v4" /><path d="M3 5v14a2 2 0 0 0 2 2h15V7" /><circle cx="16" cy="14" r="1.5" /></>,
+  receipt: <><path d="M5 2v20l2.5-1.5L10 22l2-1.5 2 1.5 2.5-1.5L19 22V2l-2.5 1.5L14 2l-2 1.5L10 2 7.5 3.5z" /><path d="M9 8h6M9 12h6M9 16h3" /></>,
+  camera: <><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></>,
 }
 
 export default function Icon({ name, size = 18, stroke = 1.8, className, style }) {

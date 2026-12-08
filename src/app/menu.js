@@ -1,11 +1,12 @@
 // app/menu.js — the side menu (also searched by Ctrl+K). `can(permission)`: a page the login may not use is left out
 // of the menu (and its address shows "not allowed", see App.jsx); `has(module)`: so is a page the company's plan does
-// not include (the Payments and Reports pages go with their permissions, which the plan switches off).
+// not include (the Payments, Expenses and Reports pages go with their permissions, which the plan switches off).
 export const anyReport = (can) => REPORT_PERMS.some(can)
 export const REPORT_PERMS = ['reports.view_daily_sales', 'reports.view_sales_by_customer', 'reports.view_sales_by_product',
   'reports.view_delivery_status', 'reports.view_payments_report', 'reports.view_cans_report', 'reports.view_pending_payments',
   'reports.view_dues', 'reports.view_cancelled_invoices', 'reports.view_invoice_register', 'reports.view_challan_register',
-  'reports.view_pending_orders', 'reports.view_price_lists']
+  'reports.view_pending_orders', 'reports.view_price_lists', 'reports.view_expenses']
+export const EXPENSE_PERMS = ['ledger.add_expense', 'ledger.view_expense']
 
 export function buildMenu(isOwner, counts = {}, can = () => true, has = () => true) {
   const setup = [
@@ -21,6 +22,7 @@ export function buildMenu(isOwner, counts = {}, can = () => true, has = () => tr
     can('masters.view_customer') && { label: 'Customers', path: '/customers', icon: 'customers' },
     can('logistics.view_dispatch') && has('dispatch') && { label: 'Dispatch & delivery', path: '/dispatch', icon: 'truck', count: (counts.to_dispatch || 0) + (counts.to_collect || 0) },
     (can('ledger.view_payment') || can('ledger.hand_over_payment')) && { label: 'Payments', path: '/payments', icon: 'wallet' },
+    EXPENSE_PERMS.some(can) && has('expenses') && { label: 'Expenses', path: '/expenses', icon: 'receipt' },
     anyReport(can) && { label: 'Reports', path: '/reports', icon: 'reports' },
     ...(setup.length ? [{ section: 'Setup' }, ...setup] : []),
   ].filter(Boolean)

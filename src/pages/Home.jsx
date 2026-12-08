@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../app/auth'
 import { BannerButton, Card, Empty, ErrorNote, OrderBadge, PageHead, StatCard, useLoad } from '../app/ui'
 import { get, qs } from '../lib/api'
-import { day, isoToday, rupees } from '../lib/format'
+import { day, isoToday, num, rupees } from '../lib/format'
 
 function greeting() {
   const h = new Date().getHours()
@@ -35,7 +35,7 @@ export default function Home() {
 
       {home.error && <div style={{ marginBottom: 16 }}><ErrorNote error={home.error} onRetry={home.reload} /></div>}
       <div className="grid">
-        {!k ? [...Array(10)].map((_, i) => <div key={i} className="skel" style={{ height: 96 }} />) : <>
+        {!k ? [...Array(11)].map((_, i) => <div key={i} className="skel" style={{ height: 96 }} />) : <>
           {money && <StatCard label="Sales today" value={rs(k.sales_today)} sub={`${k.invoices_today} invoice${k.invoices_today === 1 ? '' : 's'}`} onClick={can('reports.view_daily_sales') ? () => navigate('/reports?r=daily-sales') : undefined} />}
           <StatCard label="Orders today" value={k.orders_today} sub="not cancelled" onClick={seeOrders ? () => navigate('/orders') : undefined} />
           <StatCard label="To dispatch" value={k.to_dispatch} tone={k.to_dispatch ? 'warn' : ''} sub={k.to_collect ? `+ ${k.to_collect} pickup` : 'due today or before'} onClick={delivery ? () => navigate('/dispatch') : undefined} />
@@ -47,7 +47,10 @@ export default function Home() {
             onClick={can('reports.view_dues') ? () => navigate('/reports?r=dues') : undefined} />}
           {k.awaiting_approval !== undefined && <StatCard label="Waiting for approval" value={k.awaiting_approval} tone={k.awaiting_approval ? 'bad' : ''}
             sub="orders over the credit limit" onClick={seeOrders ? () => navigate('/orders?status=awaiting_approval') : undefined} />}
-          {k.with_staff !== undefined && <StatCard label="Money with staff" value={rs(k.with_staff)} tone={Number(k.with_staff) > 0 ? 'warn' : ''} sub={isOwner ? 'not yet handed to you' : 'not yet with the owner'} onClick={() => navigate('/payments')} />}
+          {k.with_staff !== undefined && <StatCard label="Money with staff" value={rs(k.with_staff)} tone={Number(k.with_staff) > 0 ? 'warn' : ''} sub={num(k.owed_to_staff) > 0 ? `${isOwner ? 'you owe' : 'owed to'} staff ${rs(k.owed_to_staff)}` : isOwner ? 'not yet handed to you' : 'not yet with the owner'}
+            onClick={() => navigate('/payments')} />}
+          {k.expenses_month !== undefined && <StatCard label="Expenses this month" value={rs(k.expenses_month)} sub="diesel, vendors and the rest"
+            onClick={() => navigate('/expenses')} />}
           <StatCard label="Cans with customers" value={k.cans_out} sub="returnable cans out" onClick={can('reports.view_cans_report') ? () => navigate('/reports?r=cans') : undefined} />
         </>}
       </div>

@@ -18,6 +18,8 @@ const ACTIONS = {
   money_handed_over: 'Received money from staff', credit_hold: 'Order over the credit limit (waiting)',
   credit_approved: 'Approved an order over the credit limit', credit_released: 'Order back within the credit limit',
   credit_limit_changed: 'Changed a credit limit', cans_set_by_hand: 'Typed the full cans of an order',
+  handover_voided: 'Cancelled a hand-over / pay-back', money_paid_back: 'Paid money back to staff', expense_added: 'Recorded an expense', expense_voided: 'Cancelled an expense',
+  expense_category_added: 'Added an expense category', expense_category_changed: 'Changed an expense category',
 }
 const SETTING_FIELDS = ['name', 'address', 'mobile', 'email', 'logo', 'logo_has_name', 'brand_name', 'fssai_no', 'fssai_expiry', 'gstin', 'state_code',
   'pan', 'bank_details', 'invoice_title', 'footer_note', 'declaration', 'doc_color',
@@ -167,7 +169,7 @@ function UserModal({ user, onClose, onSaved }) {
   )
 }
 
-const MODULE_NAMES = { dispatch: 'Dispatch desk & trips', payments: 'Payments desk', reports: 'Reports & exports' }
+const MODULE_NAMES = { dispatch: 'Dispatch desk & trips', payments: 'Payments desk', reports: 'Reports & exports', expenses: 'Expense book' }
 
 /** The company's subscription as ApoCorp set it (core/plans.py) — read only here. */
 function PlanCard({ plan, activeLogins }) {
