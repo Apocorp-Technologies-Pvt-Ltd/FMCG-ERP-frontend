@@ -42,7 +42,7 @@ function RateNote({ line, pct }) {
 
 /** The returnable-cans box. Full cans start at what the items need (each flavour in its own 10-litre cans) and can be
  *  changed with − / +; the empties brought back are counted in; the deposit follows. */
-function CansBox({ customer, loaded, cansOut, setCansOut, autoOut, typed, back, setBack, held, available, deposit, perCan, perFlavour, counted }) {
+function CansBox({ customer, loaded, cansOut, setCansOut, autoOut, typed, back, setBack, allowPrevious, setAllowPrevious, held, available, deposit, perCan, perFlavour, counted }) {
   if (counted) {
     return (
       <div className="can-note">
@@ -51,7 +51,8 @@ function CansBox({ customer, loaded, cansOut, setCansOut, autoOut, typed, back, 
       </div>
     )
   }
-  const after = held - back + cansOut
+  const previousCans = customer && allowPrevious ? Math.max(0, back - available) : 0
+  const after = held - Math.min(back, available) + cansOut
   return (
     <div>
       <div className="can-note" style={{ marginBottom: 6 }}>
@@ -71,11 +72,31 @@ function CansBox({ customer, loaded, cansOut, setCansOut, autoOut, typed, back, 
         <Counter label="full cans out" value={cansOut} max={999} onChange={setCansOut} />
       </div>
       <div className="can-row">
-        <b>Empty cans brought back<small>{customer ? `at most ${available}` : 'at the counter, or by the driver'}</small></b>
-        <Counter label="empty cans back" value={back} max={available} onChange={setBack} />
+        <b>Empty cans brought back
+          <small>
+            {!customer ? 'at the counter, or by the driver'
+              : previousCans > 0 ? `${available} tracked + ${previousCans} previous untracked`
+                : allowPrevious ? 'including previous untracked cans'
+                  : `at most ${available}`}
+          </small>
+        </b>
+        <Counter label="empty cans back" value={back} max={customer && allowPrevious ? 999 : available} onChange={setBack} />
       </div>
+      {customer && loaded && (
+        <div style={{ padding: '4px 0 10px' }}>
+          <Check checked={allowPrevious} onChange={(v) => { setAllowPrevious(v); if (!v && back > available) setBack(available) }}>
+            Customer also had previous untracked cans
+          </Check>
+        </div>
+      )}
       <div className="can-row">
-        <b>Can deposit<small>{perCan ? `₹${perCan} × ${cansOut} out${back ? ` − ₹${perCan} × ${back} back` : ''}` : 'no deposit set in Settings'}</small></b>
+        <b>Can deposit
+          <small>
+            {perCan
+              ? `₹${perCan} × ${cansOut} out${back ? ` − ₹${perCan} × ${back} back` : ''}${previousCans > 0 ? ' (untracked cans have ₹0 deposit)' : ''}`
+              : 'no deposit set in Settings'}
+          </small>
+        </b>
         <b className="mono" style={{ fontSize: 15, color: deposit < 0 ? 'var(--green)' : 'var(--primary)' }}>
           {deposit > 0 ? `Take ${rupees(deposit)}` : deposit < 0 ? `Give back ${rupees(-deposit)}` : '₹0'}
         </b>
@@ -106,6 +127,7 @@ export default function OrderEntry() {
     po_number: '', order_date: isoToday() })
   const [back, setBack] = useState(0)
   const [backTouched, setBackTouched] = useState(false)
+  const [allowPrevious, setAllowPrevious] = useState(false)
   const [outTyped, setOutTyped] = useState(null)   // full cans typed with − / + (null = what the items need)
   const outChecked = useRef(!editing)             // a saved order: was its number of full cans typed by hand?
   const [account, setAccount] = useState(null)   // the customer's cans + deposit, from the server (this order left out)
@@ -144,6 +166,7 @@ export default function OrderEntry() {
         order_date: o.order_date })
       setBack(o.cans_returned)
       setBackTouched(true)
+      setAllowPrevious((o.previous_cans || 0) > 0)
     }).catch(setLoadError)
   }, [editing, id])
 
@@ -186,6 +209,7 @@ export default function OrderEntry() {
     const def = c?.addresses?.find((a) => a.is_default && a.is_active) || c?.addresses?.find((a) => a.is_active)
     setAddressId(def ? String(def.id) : '')
     setBackTouched(false)
+    setAllowPrevious(false)
     touch()
     if (c) setTimeout(() => filterRef.current?.focus({ preventScroll: true }), 50)
   }
@@ -262,8 +286,9 @@ export default function OrderEntry() {
   }
   const setDetail = (k, v) => { setDetails((d) => ({ ...d, [k]: v })); touch() }
 
+  const previousCans = customer && allowPrevious ? Math.max(0, back - available) : 0
   const notWhole = canLines.find((l) => !Number.isInteger(num(l.quantity)))
-  const canProblem = account && !counted && back > available
+  const canProblem = account && !counted && !allowPrevious && back > available
     ? `${customer.name} has only ${available} empty can${available === 1 ? '' : 's'} to give back. Lower the empty cans.` : null
   const problem = locked ? canProblem
     : !customer ? 'Choose the customer first.'
@@ -283,6 +308,7 @@ export default function OrderEntry() {
       delivery_address: addressId ? Number(addressId) : null }
     if (!counted) {
       body.cans_returned = Math.max(0, Math.trunc(num(back)))
+      body.previous_cans = Math.max(0, Math.trunc(num(previousCans)))
       if (outTyped !== null) body.cans_out = Math.max(0, Math.trunc(num(outTyped)))
     }
     if (!locked) {
@@ -483,8 +509,9 @@ export default function OrderEntry() {
           </Card>
 
           <Card title="Returnable cans" sub={`each flavour in its own 10-litre cans${perCan ? ` · deposit ₹${perCan} a can` : ''}`}>
-            <CansBox customer={customer} loaded={account !== null || !!accountError} cansOut={cansOut} autoOut={autoOut} typed={outTyped !== null} back={back} held={held}
-              available={available} deposit={deposit} perCan={perCan} perFlavour={perFlavour} counted={counted}
+            <CansBox customer={customer} loaded={account !== null || !!accountError} cansOut={cansOut} autoOut={autoOut} typed={outTyped !== null}
+              back={back} allowPrevious={allowPrevious} setAllowPrevious={(v) => { setAllowPrevious(v); touch() }}
+              held={held} available={available} deposit={deposit} perCan={perCan} perFlavour={perFlavour} counted={counted}
               setCansOut={(v) => { setOutTyped(v === null || v === autoOut ? null : v); touch() }}
               setBack={(v) => { setBack(v); setBackTouched(true); touch() }} />
           </Card>

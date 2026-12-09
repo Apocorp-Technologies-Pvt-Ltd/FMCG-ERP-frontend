@@ -74,7 +74,7 @@ export default function CustomerPicker({ value, onChange, onPicking, disabled })
   const { can } = useAuth()
   const mayAdd = can('masters.add_customer')
   const [text, setText] = useState('')
-  const [numeric, setNumeric] = useState(true)
+  const [numeric, setNumeric] = useState(false)
   const [results, setResults] = useState([])
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState(0)
@@ -157,10 +157,10 @@ export default function CustomerPicker({ value, onChange, onPicking, disabled })
         <div className="field grow">
           <label className="label" htmlFor="cust-search">Customer mobile or name</label>
           <input id="cust-search" ref={inputRef} className="input" type="search" autoComplete="off" autoFocus
-            inputMode={numeric ? 'numeric' : 'text'} placeholder={numeric ? 'Type the mobile number' : 'Type the shop name'}
+            inputMode={numeric ? 'numeric' : 'text'} placeholder={numeric ? 'Type the mobile number' : 'Type mobile number or shop name'}
             value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onFocus={() => results.length && setOpen(true)} />
         </div>
-        <button type="button" className="icon-btn" title={numeric ? 'Type letters' : 'Type numbers'}
+        <button type="button" className="icon-btn" title={numeric ? 'Switch to full keyboard (letters and numbers)' : 'Switch to number pad'}
           onClick={() => { setNumeric((n) => !n); setTimeout(() => inputRef.current?.focus(), 0) }}
           style={{ width: 'auto', padding: '0 12px', fontWeight: 700, fontSize: 13 }}>
           {numeric ? 'ABC' : '123'}

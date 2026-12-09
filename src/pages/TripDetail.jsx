@@ -8,7 +8,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../app/auth'
 import Icon from '../app/icons'
 import { usePrinter } from '../app/printing'
-import { BannerButton, Button, Card, Counter, ErrorNote, Loading, PageHead, StatusBadge, useLoad, useToast } from '../app/ui'
+import { BannerButton, Button, Card, Check, Counter, ErrorNote, Loading, PageHead, StatusBadge, useLoad, useToast } from '../app/ui'
 import { get, post } from '../lib/api'
 import { dayTime, decimalInput, num, rupees } from '../lib/format'
 import { workOutResults } from '../lib/tripResults'
@@ -16,8 +16,8 @@ import { workOutResults } from '../lib/tripResults'
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const MODES = [{ value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI / GPay' }, { value: 'bank', label: 'Bank' }, { value: 'cheque', label: 'Cheque' }]
 
-const blankRow = (stop) => ({ result: '', received_by: stop.receiver_name || '', back: stop.cans_back, paid: '', mode: 'cash',
-  fail_reason: '', fail_note: '' })
+const blankRow = (stop) => ({ result: '', received_by: stop.receiver_name || '', back: stop.cans_back,
+  allow_previous: (stop.previous_cans || 0) > 0, paid: '', mode: 'cash', fail_reason: '', fail_note: '' })
 
 /** "after line 4" / "after lines 4 and 5": the customer's earlier lines on this trip that the cans held count. */
 const afterLines = (lines) => (!lines.length ? ''
@@ -79,7 +79,8 @@ export default function TripDetail() {
     const stops = chosen.map((s) => {
       const row = rows[s.id]
       if (row.result === 'failed') return { stop: s.id, delivered: false, fail_reason: row.fail_reason, fail_note: row.fail_note }
-      const body = { stop: s.id, delivered: true, received_by: row.received_by, cans_returned: row.back }
+      const previousCans = row.allow_previous ? Math.max(0, row.back - Math.max(0, worked[s.id]?.held ?? 0)) : 0
+      const body = { stop: s.id, delivered: true, received_by: row.received_by, cans_returned: row.back, previous_cans: previousCans }
       if (mayPay && num(row.paid) > 0) body.payment = { amount: decimalInput(row.paid, 2), mode: row.mode }
       return body
     })
@@ -125,27 +126,31 @@ export default function TripDetail() {
                   const left = row.result === 'delivered' ? line.left : null
                   return (
                     <tr key={s.id} className={row.result ? 'is-picked' : ''}>
-                      <td className="num">{s.stop_no}</td>
-                      <td>
+                      <td className="num stop-num">{s.stop_no}</td>
+                      <td className="stop-cust">
                         <span className="strong">{s.customer.name}</span>
                         <div className="sub"><Link className="code" to={`/orders/${s.order.id}`}>{s.order.number}</Link>{s.area ? ` · ${s.area}` : ''}</div>
                         <div className="sub">{s.items}</div>
                       </td>
-                      <td className="num"><SheetMoney stop={s} /></td>
-                      <td>
-                        <div className="row wrap" style={{ gap: 6 }}>
-                          <button type="button" className="chip" aria-pressed={row.result === 'delivered'}
-                            onClick={() => setRow(s.id, { result: row.result === 'delivered' ? '' : 'delivered' })}>Delivered</button>
-                          <button type="button" className="chip" aria-pressed={row.result === 'failed'}
-                            onClick={() => setRow(s.id, { result: row.result === 'failed' ? '' : 'failed' })}>Not delivered</button>
+                      <td className="num stop-sheet"><span className="stop-lbl">Sheet total</span><div><SheetMoney stop={s} /></div></td>
+                      <td className="stop-result">
+                        <span className="stop-lbl">Result</span>
+                        <div className="stop-result-row">
+                          <div className="row stop-result-chips" style={{ gap: 6 }}>
+                            <button type="button" className="chip" aria-pressed={row.result === 'delivered'}
+                              onClick={() => setRow(s.id, { result: row.result === 'delivered' ? '' : 'delivered' })}>Delivered</button>
+                            <button type="button" className="chip" aria-pressed={row.result === 'failed'}
+                              onClick={() => setRow(s.id, { result: row.result === 'failed' ? '' : 'failed' })}>Not delivered</button>
+                          </div>
+                          {row.result === 'delivered' && (
+                            <input className="input input-sm" value={row.received_by} maxLength={80} placeholder="Received by"
+                              aria-label={`Received by at ${s.customer.name}`} onChange={(e) => setRow(s.id, { received_by: e.target.value })} />
+                          )}
                         </div>
-                        {row.result === 'delivered' && (
-                          <input className="input input-sm" style={{ marginTop: 6 }} value={row.received_by} maxLength={80} placeholder="Received by"
-                            aria-label={`Received by at ${s.customer.name}`} onChange={(e) => setRow(s.id, { received_by: e.target.value })} />
-                        )}
                       </td>
                       {row.result === 'failed' ? (
-                        <td colSpan={mayPay ? 3 : 2}>
+                        <td className="stop-fail" colSpan={mayPay ? 3 : 2}>
+                          <span className="stop-lbl">Why not delivered</span>
                           <div className="row wrap" style={{ gap: 6 }}>
                             {(meta?.fail_reasons || []).map((r) => (
                               <button type="button" key={r.value} className="chip" aria-pressed={row.fail_reason === r.value}
@@ -158,29 +163,42 @@ export default function TripDetail() {
                           {problems[s.id] && <div className="field-error">{problems[s.id]}</div>}
                         </td>
                       ) : <>
-                        <td>
+                        <td className="stop-empties">
+                          <span className="stop-lbl">Empties back</span>
                           {row.result === 'delivered'
-                            ? <><Counter label={`empties back at ${s.customer.name}`} value={row.back} max={Math.max(0, line.held)}
+                            ? <><Counter label={`empties back at ${s.customer.name}`} value={row.back} max={row.allow_previous ? 999 : Math.max(0, line.held)}
                               onChange={(v) => setRow(s.id, { back: v })} />
-                              <div className="sub">{s.cans_out} full out · holds {line.held}{afterLines(line.after)}</div></>
+                              <div className="sub" style={{ marginTop: 4 }}>{s.cans_out} full out · holds {line.held}{afterLines(line.after)}</div>
+                              <div style={{ marginTop: 4 }}>
+                                <label className="check check-sm">
+                                  <input type="checkbox" checked={!!row.allow_previous} onChange={(e) => {
+                                    const v = e.target.checked
+                                    setRow(s.id, { allow_previous: v, ...(!v && row.back > line.held ? { back: Math.max(0, line.held) } : {}) })
+                                  }} />
+                                  <span>Previous untracked cans</span>
+                                </label>
+                              </div></>
                             : <span className="muted">{s.cans_out} out / {s.cans_back} back</span>}
                         </td>
                         {mayPay && (
-                          <td>
+                          <td className="stop-paid">
                             {row.result === 'delivered' && <>
-                              <div className="input-prefix"><span>₹</span>
-                                <input className="input" inputMode="decimal" value={row.paid} placeholder="0" aria-label={`Paid at ${s.customer.name}`}
-                                  onChange={(e) => setRow(s.id, { paid: decimalInput(e.target.value, 2) })} onFocus={(e) => e.target.select()} />
+                              <span className="stop-lbl">Paid</span>
+                              <div className="stop-pay-fields">
+                                <div className="input-prefix"><span>₹</span>
+                                  <input className="input" inputMode="decimal" value={row.paid} placeholder="0" aria-label={`Paid at ${s.customer.name}`}
+                                    onChange={(e) => setRow(s.id, { paid: decimalInput(e.target.value, 2) })} onFocus={(e) => e.target.select()} />
+                                </div>
+                                <select className="input input-sm" value={row.mode} aria-label={`Paid by at ${s.customer.name}`}
+                                  onChange={(e) => setRow(s.id, { mode: e.target.value })}>
+                                  {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                                </select>
                               </div>
-                              <select className="input input-sm" style={{ marginTop: 6 }} value={row.mode} aria-label={`Paid by at ${s.customer.name}`}
-                                onChange={(e) => setRow(s.id, { mode: e.target.value })}>
-                                {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-                              </select>
                             </>}
                           </td>
                         )}
-                        <td className="num">
-                          {left !== null && <b className="mono" style={{ color: left > 0.004 ? '#c2410c' : 'var(--green)' }}>{rupees(left)}</b>}
+                        <td className="num stop-balance">
+                          {left !== null && <><span className="stop-lbl">New balance</span><b className="mono" style={{ color: left > 0.004 ? '#c2410c' : 'var(--green)' }}>{rupees(left)}</b></>}
                           {problems[s.id] && <div className="field-error">{problems[s.id]}</div>}
                         </td>
                       </>}

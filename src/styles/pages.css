@@ -396,5 +396,58 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 .tbl .th-sub { font-weight: 500; text-transform: none; letter-spacing: 0; opacity: .8; }
 .input.input-sm { min-height: 34px; padding: 5px 9px; font-size: 13px; }
 .results-table td { vertical-align: top; }
-.results-table .input-prefix { max-width: 150px; }
-.results-table select.input-sm, .results-table input.input-sm { max-width: 190px; }
+.results-table .stop-paid { min-width: 175px; }
+.results-table .input-prefix { width: 100%; min-width: 155px; max-width: none; }
+.results-table .input-prefix .input { font-variant-numeric: tabular-nums; font-weight: 600; }
+.results-table .stop-pay-fields { display: flex; flex-direction: column; gap: 6px; }
+.results-table select.input-sm, .results-table input.input-sm { width: 100%; max-width: 220px; }
+.results-table .stop-result-row { display: flex; flex-direction: column; gap: 6px; }
+.results-table .stop-result-chips { flex-wrap: nowrap; }
+.stop-lbl { display: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 5px; }
+.check.check-sm { min-height: 28px; font-size: 12.5px; gap: 7px; }
+.check.check-sm input { width: 16px; height: 16px; }
+
+@container page (max-width: 980px) {
+  .results-table thead { display: none; }
+  .results-table, .results-table tbody { display: block; }
+  .results-table tbody { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .results-table tbody tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px 14px;
+    padding: 14px 16px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff;
+  }
+  .results-table tbody tr:hover { background: #fff; }
+  .results-table tbody tr.is-picked { background: #eff6ff; border-color: #93c5fd; }
+  .results-table tbody tr.is-picked td { background: transparent; }
+  .results-table tbody td { display: block; padding: 0; border-bottom: none; min-width: 0; }
+  .results-table .stop-num { font-size: 12px; font-weight: 700; color: var(--primary); background: var(--line-2); border-radius: 7px; padding: 4px 9px; align-self: start; }
+  .results-table .stop-num::before { content: '#'; }
+  .results-table .stop-sheet { text-align: right; }
+  .results-table .stop-lbl { display: block; }
+  .results-table .stop-result { grid-column: 1 / -1; }
+  .results-table .stop-result-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .results-table .stop-result-row input.input-sm { flex: 1 1 200px; max-width: none; min-height: 38px; }
+  .results-table .stop-fail { grid-column: 1 / -1; }
+  .results-table .stop-fail input.input-sm { max-width: none; min-height: 38px; }
+  .results-table .stop-empties { grid-column: 1 / 3; }
+  .results-table .stop-paid { grid-column: 3 / -1; min-width: 250px; }
+  .results-table .stop-pay-fields { display: grid; grid-template-columns: minmax(140px, 1fr) 125px; gap: 8px; align-items: stretch; }
+  .results-table .stop-pay-fields .input, .results-table .stop-pay-fields .select { min-height: var(--tap); font-size: 15px; }
+  .results-table .stop-balance { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; border-top: 1px solid var(--line); padding-top: 10px; text-align: left; }
+  .results-table .stop-balance:empty { display: none; }
+  .results-table .stop-balance .stop-lbl { margin-bottom: 0; }
+  .results-table .stop-balance .field-error { width: 100%; margin-top: 2px; }
+}
+
+@container page (max-width: 640px) {
+  .results-table tbody { padding: 10px 12px; }
+  .results-table tbody tr { grid-template-columns: auto minmax(0, 1fr); padding: 12px; }
+  .results-table .stop-sheet { grid-column: 1 / -1; text-align: left; display: flex; justify-content: space-between; align-items: baseline; padding: 8px 10px; background: var(--page); border-radius: 8px; }
+  .results-table .stop-sheet .stop-lbl { margin-bottom: 0; }
+  .results-table .stop-empties, .results-table .stop-paid { grid-column: 1 / -1; min-width: 0; }
+  .results-table .input-prefix { min-width: 0; }
+  .results-table .stop-pay-fields { grid-template-columns: minmax(0, 1fr) 120px; }
+}
+
+@container page (max-width: 380px) {
+  .results-table .stop-pay-fields { grid-template-columns: minmax(0, 1fr); }
+}

@@ -59,16 +59,24 @@ function Owes({ account }) {
   return <BalanceNote account={account} />
 }
 
-function EmptiesField({ order, label, back, setBack, settle }) {
+function EmptiesField({ order, label, back, setBack, allowPrevious, setAllowPrevious, settle }) {
   const { held, deposit, failed } = settle
+  const previousCans = held !== null && allowPrevious ? Math.max(0, back - held) : 0
   const hint = failed ? 'Could not read the cans the customer holds — the number is checked when you save.'
     : held === null ? 'Checking the cans the customer holds…'
-    : `Customer holds ${plural(held, 'can')} · at most ${held} back · deposit ${deposit > 0 ? `take ${rupees(deposit)}` : deposit < 0 ? `give back ${rupees(-deposit)}` : '₹0'}`
+    : `Customer holds ${plural(held, 'can')} · ${previousCans > 0 ? `${held} tracked + ${previousCans} previous untracked` : allowPrevious ? 'including previous untracked cans' : `at most ${held} back`} · deposit ${deposit > 0 ? `take ${rupees(deposit)}` : deposit < 0 ? `give back ${rupees(-deposit)}` : '₹0'}`
   return (
-    <Field label={label} hint={hint} error={held !== null && back > held ? `They hold only ${plural(held, 'can')}.` : null}>
-      <div className="row" style={{ gap: 10 }}>
-        <Counter label="empty cans back" value={back} max={held ?? 1000} onChange={setBack} />
-        <span className="muted" style={{ fontSize: 12.5 }}>{plural(order.cans_out || 0, 'full can')} with this order</span>
+    <Field label={label} hint={hint} error={held !== null && !allowPrevious && back > held ? `They hold only ${plural(held, 'can')}.` : null}>
+      <div className="stack" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 10 }}>
+          <Counter label="empty cans back" value={back} max={allowPrevious ? 999 : (held ?? 1000)} onChange={setBack} />
+          <span className="muted" style={{ fontSize: 12.5 }}>{plural(order.cans_out || 0, 'full can')} with this order</span>
+        </div>
+        {held !== null && (
+          <Check checked={allowPrevious} onChange={(v) => { setAllowPrevious(v); if (!v && back > held) setBack(held) }}>
+            Customer also had previous untracked cans
+          </Check>
+        )}
       </div>
     </Field>
   )
@@ -330,21 +338,22 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
   const account = useCustomerCans(order.customer?.id ?? order.customer)
   const [outcome, setOutcome] = useState(null)
   const [f, setF] = useState({ received_by: trip?.drop?.receiver_name || '', at: localDateTime(), signed: true, back: order.cans_returned || 0,
-    reason: '', note: '' })
+    allowPrevious: (order.previous_cans || 0) > 0, reason: '', note: '' })
   const [pay, setPay] = useState({ amount: trip?.cash_to_collect ? num(trip.cash_to_collect).toFixed(2) : '', mode: 'cash',
     received_by: trip?.driver ? `driver:${trip.driver}` : '', reference: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
   const settle = useSettlement(order, account, f.back)
-  const tooManyBack = settle.held !== null && f.back > settle.held
+  const tooManyBack = settle.held !== null && !f.allowPrevious && f.back > settle.held
 
   const submit = async () => {
     setBusy(true)
     setError(null)
+    const previousCans = settle.held !== null && f.allowPrevious ? Math.max(0, f.back - settle.held) : 0
     const body = outcome === 'delivered'
       ? { delivered: true, received_by: f.received_by, delivered_at: new Date(f.at).toISOString(), signed_challan_received: f.signed,
-        cans_returned: f.back, payment: mayPay && num(pay.amount) > 0 ? pay : null }
+        cans_returned: f.back, previous_cans: previousCans, payment: mayPay && num(pay.amount) > 0 ? pay : null }
       : { delivered: false, fail_reason: f.reason, fail_note: f.note }
     try {
       const updated = await post(`/orders/${order.id}/delivery/`, body)
@@ -379,7 +388,8 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
           <div className="form-grid">
             <Input label="Received by" required value={f.received_by} onChange={(e) => set('received_by', e.target.value)} />
             <Input label="Delivered at" type="datetime-local" value={f.at} max={localDateTime()} onChange={(e) => set('at', e.target.value)} />
-            <EmptiesField order={order} label="Empty cans the driver brought back" back={f.back} setBack={(v) => set('back', v)} settle={settle} />
+            <EmptiesField order={order} label="Empty cans the driver brought back" back={f.back} setBack={(v) => set('back', v)}
+              allowPrevious={f.allowPrevious} setAllowPrevious={(v) => set('allowPrevious', v)} settle={settle} />
             <div style={{ alignSelf: 'center' }}><Check checked={f.signed} onChange={(v) => set('signed', v)}>Signed challan received</Check></div>
           </div>
           <div>
@@ -415,17 +425,19 @@ export function CollectModal({ order, onDone, onClose }) {
   const receivers = useReceivers()
   const due = dueOf(order)
   const account = useCustomerCans(order.customer?.id ?? order.customer)
-  const [f, setF] = useState({ received_by: order.customer?.contact_person || order.contact_person || '', at: localDateTime(), back: order.cans_returned || 0 })
+  const [f, setF] = useState({ received_by: order.customer?.contact_person || order.contact_person || '', at: localDateTime(), back: order.cans_returned || 0,
+    allowPrevious: (order.previous_cans || 0) > 0 })
   const [pay, setPay] = useState({ amount: due ? due.toFixed(2) : '', mode: 'cash', received_by: `user:${user.id}`, reference: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const settle = useSettlement(order, account, f.back)
-  const tooManyBack = settle.held !== null && f.back > settle.held
+  const tooManyBack = settle.held !== null && !f.allowPrevious && f.back > settle.held
   const submit = async () => {
     setBusy(true)
     setError(null)
+    const previousCans = settle.held !== null && f.allowPrevious ? Math.max(0, f.back - settle.held) : 0
     try {
-      const updated = await post(`/orders/${order.id}/collect/`, { received_by: f.received_by, cans_returned: f.back,
+      const updated = await post(`/orders/${order.id}/collect/`, { received_by: f.received_by, cans_returned: f.back, previous_cans: previousCans,
         payment: mayPay && num(pay.amount) > 0 ? pay : null, collected_at: new Date(f.at).toISOString() })
       toast(`${updated.number} collected by ${f.received_by}.`)
       onDone(updated)
@@ -448,7 +460,8 @@ export function CollectModal({ order, onDone, onClose }) {
         <div className="form-grid">
           <Input label="Collected by" required value={f.received_by} onChange={(e) => setF((x) => ({ ...x, received_by: e.target.value }))} />
           <Input label="Collected at" type="datetime-local" value={f.at} max={localDateTime()} onChange={(e) => setF((x) => ({ ...x, at: e.target.value }))} />
-          <EmptiesField order={order} label="Empty cans brought back" back={f.back} setBack={(v) => setF((x) => ({ ...x, back: v }))} settle={settle} />
+          <EmptiesField order={order} label="Empty cans brought back" back={f.back} setBack={(v) => setF((x) => ({ ...x, back: v }))}
+            allowPrevious={f.allowPrevious} setAllowPrevious={(v) => setF((x) => ({ ...x, allowPrevious: v }))} settle={settle} />
         </div>
         {mayPay && (
           <div>

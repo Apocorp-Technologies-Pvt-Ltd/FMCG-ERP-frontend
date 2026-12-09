@@ -45,7 +45,8 @@ export function workOutResults(stops, rows, { perCan, mayPay, bills = {} }) {
     if (row.result !== 'delivered') continue             // left blank: stays out, not sent
 
     const name = stop.customer.name
-    if (row.back > c.cans) line.problem = `${name} holds only ${plural(c.cans, 'can')}.`
+    const previous = row.allow_previous ? Math.max(0, row.back - Math.max(0, c.cans)) : 0
+    if (!row.allow_previous && row.back > c.cans) line.problem = `${name} holds only ${plural(c.cans, 'can')}.`
     // the deposit follows the empties really brought back, against the deposit the customer has paid by now
     const deposit = paise(orderDeposit(stop.cans_out, row.back, num(perCan), c.deposit / 100))
     const change = deposit - paise(stop.now.deposit)
@@ -56,7 +57,7 @@ export function workOutResults(stops, rows, { perCan, mayPay, bills = {} }) {
     }
     bill.balance += change
     c.due += change
-    c.cans += stop.cans_out - row.back
+    c.cans += stop.cans_out - (row.back - previous)
     c.deposit += deposit
     c.lines.push(stop.stop_no)
 
