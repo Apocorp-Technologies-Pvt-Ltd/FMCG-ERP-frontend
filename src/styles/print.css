@@ -52,6 +52,12 @@
 .lh-title-box { display: inline-block; background: var(--doc-navy); color: #fff; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 1.3mm 3.4mm; border-radius: 1.5mm; font-size: 1.1em; }
 .lh-strip { display: flex; flex-wrap: wrap; gap: .6mm 6mm; margin-top: 2mm; padding: 1.4mm 0; border-top: 1.5pt solid var(--doc-navy); border-bottom: .8pt solid var(--doc-line); }
 .lh-strip b { color: var(--doc-navy); }
+.lh-banner { display: block; width: 100%; height: auto; max-height: 62mm; object-fit: contain; object-position: left center; }
+.lh-subbar { display: flex; justify-content: space-between; align-items: center; gap: 2mm 4mm; margin-top: 1.5mm; padding: 1.2mm 0; border-top: 1.2pt solid var(--doc-navy); border-bottom: 1.2pt solid var(--doc-navy); }
+.lh-subbar-strip { display: flex; flex-wrap: wrap; gap: .6mm 5mm; font-size: .92em; }
+.lh-subbar-strip b { color: var(--doc-navy); }
+.lh-subbar-title { display: flex; align-items: center; gap: 1.5mm; flex-shrink: 0; margin-left: auto; }
+.lh-subbar-title .doc-copy, .lh-subbar-title .doc-stamp { margin-top: 0; }
 .lh + .doc-meta { margin-top: 2.5mm; }
 .inv-declaration { margin-top: 2.5mm; font-size: .86em; color: var(--doc-muted); font-style: italic; }
 .inv-terms { margin-top: 2mm; font-size: .86em; }
@@ -68,6 +74,8 @@
 /* A5: a little tighter, so one copy of a usual bill stays on one A5 page */
 .doc.paper-A5 .doc-page { font-size: .95em; }
 .doc.paper-A5 .lh-logo-wide { max-height: 13mm; }
+.doc.paper-A5 .lh-banner { max-height: 48mm; }
+.doc.paper-A5 .lh-subbar { margin-top: 1.2mm; padding: 1mm 0; font-size: .92em; }
 .doc.paper-A5 .lh-strip { margin-top: 1.5mm; }
 .doc.paper-A5 .lh-name { font-size: 1.6em; }
 .doc.paper-A5 .doc-meta { margin: 2.2mm 0; }

@@ -21,7 +21,7 @@ const ACTIONS = {
   handover_voided: 'Cancelled a hand-over / pay-back', money_paid_back: 'Paid money back to staff', expense_added: 'Recorded an expense', expense_voided: 'Cancelled an expense',
   expense_category_added: 'Added an expense category', expense_category_changed: 'Changed an expense category',
 }
-const SETTING_FIELDS = ['name', 'address', 'mobile', 'email', 'logo', 'logo_has_name', 'brand_name', 'fssai_no', 'fssai_expiry', 'gstin', 'state_code',
+const SETTING_FIELDS = ['name', 'address', 'mobile', 'email', 'logo', 'logo_has_name', 'letterhead', 'brand_name', 'fssai_no', 'fssai_expiry', 'gstin', 'state_code',
   'pan', 'bank_details', 'invoice_title', 'footer_note', 'declaration', 'doc_color',
   'prefix_order', 'prefix_invoice', 'prefix_tax_invoice', 'prefix_challan', 'fy_start_month', 'show_discount', 'rate_warning_pct', 'paper_size', 'invoice_copies',
   'can_deposit']
@@ -31,8 +31,8 @@ const TERMS_EXAMPLE = ['Goods once sold will not be taken back or exchanged.', '
 // colours for the printed documents (the heading bar, title and lines); any dark colour can be picked too
 const DOC_COLORS = [['#122C41', 'Navy (standard)'], ['#E0318D', 'Pink'], ['#1F5F3A', 'Green'], ['#7A1F1F', 'Maroon'], ['#1E3A8A', 'Blue'], ['#111827', 'Black']]
 
-/** Shrinks a chosen picture to a small PNG / WebP data URL (≤ 300 KB) for printing. */
-function shrinkLogo(file) {
+/** Shrinks a chosen picture to a PNG / WebP / JPEG data URL within size and byte limits for printing. */
+function shrinkPicture(file, maxW = 600, maxH = 300, maxUrlLen = 390000) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error('Could not read that file.'))
@@ -40,14 +40,14 @@ function shrinkLogo(file) {
       const img = new Image()
       img.onerror = () => reject(new Error('That file is not a picture.'))
       img.onload = () => {
-        const scale = Math.min(1, 600 / img.width, 300 / img.height)
+        const scale = Math.min(1, maxW / img.width, maxH / img.height)
         const canvas = document.createElement('canvas')
         canvas.width = Math.max(1, Math.round(img.width * scale))
         canvas.height = Math.max(1, Math.round(img.height * scale))
         canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
         let url = canvas.toDataURL('image/png')
-        if (url.length > 390000) url = canvas.toDataURL('image/webp', 0.85)
-        if (url.length > 390000) url = canvas.toDataURL('image/jpeg', 0.85)
+        if (url.length > maxUrlLen) url = canvas.toDataURL('image/webp', 0.88)
+        if (url.length > maxUrlLen) url = canvas.toDataURL('image/jpeg', 0.88)
         resolve(url)
       }
       img.src = reader.result
@@ -273,11 +273,11 @@ export default function Settings() {
       toast('Settings saved.')
     } catch (e) { setError(e) } finally { setBusy(false) }
   }
-  const pickLogo = async (e) => {
+  const pickImage = (field, ...dims) => async (e) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    try { set('logo', await shrinkLogo(file)) } catch (x) { toast(x.message, 'error') }
+    try { set(field, await shrinkPicture(file, ...dims)) } catch (x) { toast(x.message, 'error') }
   }
 
   const formTabs = ['business', 'billing', 'printing']
@@ -301,13 +301,25 @@ export default function Settings() {
               <div className="row wrap" style={{ gap: 16 }}>
                 <div className="logo-preview">{f.logo ? <img src={f.logo} alt="Logo" /> : <span className="faint">No logo</span>}</div>
                 <label className="btn btn-outline"><Icon name="download" style={{ transform: 'rotate(180deg)' }} />Choose picture
-                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={pickLogo} hidden />
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={pickImage('logo', 600, 300, 390000)} hidden />
                 </label>
                 {f.logo && <Button kind="ghost" onClick={() => set('logo', '')}>Remove</Button>}
               </div>
               {err('logo') && <div className="field-error">{err('logo')}</div>}
               {f.logo && <div style={{ marginTop: 10 }}><Check checked={f.logo_has_name} onChange={(v) => set('logo_has_name', v)}>
                 The logo already shows the business name (print it large instead of the name)</Check></div>}
+            </div>
+            <div className="span-2">
+              <div className="section-label">Invoice letterhead (horizontal banner)</div>
+              <div className="row wrap" style={{ gap: 16 }}>
+                <div className="letterhead-preview">{f.letterhead ? <img src={f.letterhead} alt="Letterhead" /> : <span className="faint">No letterhead banner</span>}</div>
+                <label className="btn btn-outline"><Icon name="download" style={{ transform: 'rotate(180deg)' }} />Choose banner
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={pickImage('letterhead', 1400, 420, 1300000)} hidden />
+                </label>
+                {f.letterhead && <Button kind="ghost" onClick={() => set('letterhead', '')}>Remove</Button>}
+              </div>
+              {err('letterhead') && <div className="field-error">{err('letterhead')}</div>}
+              <div className="field-hint">Optional full-width banner image. When uploaded, it replaces the business name, logo, address and contact lines at the top of invoices.</div>
             </div>
             <Input label="Brand name" value={f.brand_name} onChange={(e) => set('brand_name', e.target.value)} maxLength={60}
               placeholder="e.g. GOLLAGUL" hint="Printed on invoices as “Brand name”." error={err('brand_name')} />

@@ -40,6 +40,23 @@ function InvoiceHead({ seller, print, title, copy, stamps = [], tax }) {
     seller.pan && <>PAN: <b>{seller.pan}</b></>,
   ].filter(Boolean)
   const wideLogo = print.logo && print.logo_has_name
+  if (print.letterhead) {
+    return (
+      <header className="lh lh-custom">
+        <img className="lh-banner" src={print.letterhead} alt={seller.name} />
+        <div className="lh-subbar">
+          <div className="lh-subbar-strip">
+            {strip.map((item, i) => <span key={i}>{item}</span>)}
+          </div>
+          <div className="lh-subbar-title">
+            <div className="lh-title-box">{title}</div>
+            {copy && <div className="doc-copy">{copy}</div>}
+            {stamps.map((s) => <span key={s} className="doc-stamp">{s}</span>)}
+          </div>
+        </div>
+      </header>
+    )
+  }
   return (
     <header className="lh">
       <div className="lh-head">
@@ -294,7 +311,7 @@ export function DeliverySheetDoc({ data }) {
   const d = data
   const cols = d.columns
   const spare = Math.max(3, 18 - d.rows.length)
-  const fillIn = <><td /><td /><td /></>          // PAID, N. BAL, CANS BACK: the driver writes them in
+  const fillIn = <><td /><td /></>                  // PAID, N. BAL: the driver writes them in
   return (
     <div className="doc paper-A4 sheet" style={docColor(data.print)}>
       <section className="doc-page">
@@ -312,9 +329,8 @@ export function DeliverySheetDoc({ data }) {
               <th className="c">Sr</th><th>Name</th>
               {cols.map((c) => <th key={c.product} className="c" title={c.name}>{c.label}{c.unit && <small> {c.unit}</small>}</th>)}
               {d.has_other && <th>Other</th>}
-              <th className="c">Cans<small> out/back</small></th>
               <th className="r">Amt</th><th className="r">P. Bal</th><th className="r">Total</th>
-              <th className="fill">Paid</th><th className="fill">N. Bal</th><th className="fill c">Cans back</th>
+              <th className="fill">Paid</th><th className="fill">N. Bal</th>
             </tr>
           </thead>
           <tbody>
@@ -325,7 +341,6 @@ export function DeliverySheetDoc({ data }) {
                   <span className="sub">{[r.area, r.challan_number, r.attempt > 1 && `attempt ${r.attempt}`].filter(Boolean).join(' · ')}</span></td>
                 {cols.map((c) => <td key={c.product} className="c">{r.qty[c.product] || ''}</td>)}
                 {d.has_other && <td className="small">{r.other}</td>}
-                <td className="c">{r.cans_out || r.cans_back ? `${r.cans_out} / ${r.cans_back}` : ''}</td>
                 <td className="r">{sheetMoney(r.amount)}{Number(r.paid_before) > 0 && <span className="sub">paid {sheetMoney(r.paid_before)}</span>}</td>
                 <td className="r">{sheetMoney(r.previous_balance)}</td>
                 <td className="r"><b>{sheetMoney(r.total)}</b></td>
@@ -336,7 +351,7 @@ export function DeliverySheetDoc({ data }) {
               <tr key={`spare-${i}`} className="spare">
                 <td className="c">{d.rows.length + i + 1}</td><td />
                 {cols.map((c) => <td key={c.product} />)}{d.has_other && <td />}
-                <td /><td /><td /><td />{fillIn}
+                <td /><td /><td />{fillIn}
               </tr>
             ))}
           </tbody>
@@ -345,18 +360,15 @@ export function DeliverySheetDoc({ data }) {
               <td /><td><b>Total</b>  ·  {d.rows.length} order{d.rows.length === 1 ? '' : 's'}</td>
               {cols.map((c) => <td key={c.product} className="c"><b>{d.totals.qty[c.product] || ''}</b></td>)}
               {d.has_other && <td />}
-              <td className="c"><b>{d.totals.cans_out}</b></td>
-              <td className="r"><b>{sheetMoney(d.totals.amount)}</b></td>
-              <td className="r">{sheetMoney(d.totals.previous_balance)}</td>
-              <td className="r"><b>{sheetMoney(d.totals.total)}</b></td>
               <td /><td /><td />
+              <td /><td />
             </tr>
           </tfoot>
         </table>
         <footer className="doc-foot sheet-foot">
           <div>
             <div className="sheet-cash">Cash ₹ ____________   UPI ₹ ____________   Total collected ₹ ____________</div>
-            <div className="sheet-cash">Empty cans back ________   Signed challans back ______ / {d.rows.length}</div>
+            <div className="sheet-cash">Signed challans back ______ / {d.rows.length}</div>
           </div>
           <div className="row" style={{ gap: '8mm' }}>
             <div className="doc-sign"><div className="line">Driver</div></div>

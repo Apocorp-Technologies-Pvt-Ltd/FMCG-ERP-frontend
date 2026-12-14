@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { createPortal } from 'react-dom'
 import { get, post } from '../lib/api'
 import { ChallanDoc, ChallansDoc, DeliverySheetDoc, InvoiceDoc } from './docs'
+import { Button } from './ui'
 
 const PrintContext = createContext(null)
 const DOCS = { invoice: InvoiceDoc, challan: ChallanDoc, challans: ChallansDoc, sheet: DeliverySheetDoc }
@@ -31,6 +32,15 @@ function setPageSize(rule) {
   style.textContent = rule
 }
 
+function triggerBrowserPrint() {
+  const root = document.getElementById('print-root')
+  if (!root) { window.print(); return Promise.resolve() }
+  const images = [...root.querySelectorAll('img')]
+  return Promise.all(images.map((img) => (img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r }))))
+    .then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    .then(() => window.print())
+}
+
 export function PrintProvider({ children }) {
   const [job, setJob] = useState(null)
 
@@ -38,22 +48,40 @@ export function PrintProvider({ children }) {
     if (!job) return undefined
     let alive = true
     setPageSize(`@page { size: ${job.paper} ${job.orientation}; margin: ${job.margin || MARGINS[job.paper] || '10mm'}; }`)
-    const root = document.getElementById('print-root')
-    const images = [...root.querySelectorAll('img')]
-    Promise.all(images.map((img) => (img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r }))))
-      .then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-      .then(() => { if (alive) window.print() })
-    return () => { alive = false }
+    if (!job.previewOnly) {
+      triggerBrowserPrint().then(() => { /* printed */ })
+    }
+    const onKey = (e) => { if (job.previewOnly && e.key === 'Escape') setJob(null) }
+    window.addEventListener('keydown', onKey)
+    return () => { alive = false; window.removeEventListener('keydown', onKey); void alive }
   }, [job])
 
-  const print = useCallback((kind, data, paper = 'A5', orientation = 'portrait', margin = null) => {
-    setJob({ kind, data, paper, orientation, margin, at: Date.now() })
+  const print = useCallback((kind, data, paper = 'A5', orientation = 'portrait', margin = null, previewOnly = false) => {
+    setJob({ kind, data, paper, orientation, margin, previewOnly, at: Date.now() })
   }, [])
 
   const Doc = job ? DOCS[job.kind] : null
   return (
     <PrintContext.Provider value={print}>
       {children}
+      {job?.previewOnly && (
+        <div className="inv-preview" role="dialog" aria-modal="true" aria-label="Invoice preview"
+          onClick={(e) => { if (e.target === e.currentTarget) setJob(null) }}>
+          <div className="inv-preview-bar">
+            <div className="inv-preview-title">
+              <b>{job.data?.invoice?.number || 'Invoice'}</b>
+              <span className="inv-preview-meta">{job.paper} · {job.data?.print?.copies?.length || 1} cop{job.data?.print?.copies?.length === 1 ? 'y' : 'ies'}</span>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <Button kind="primary" icon="print" onClick={() => triggerBrowserPrint()}>Print / Save PDF</Button>
+              <Button kind="outline" icon="x" onClick={() => setJob(null)}>Close</Button>
+            </div>
+          </div>
+          <div className="inv-preview-pages" onClick={(e) => { if (e.target === e.currentTarget) setJob(null) }}>
+            <InvoiceDoc data={job.data} />
+          </div>
+        </div>
+      )}
       {job && createPortal(<Doc key={job.at} data={job.data} />, document.getElementById('print-root'))}
     </PrintContext.Provider>
   )
@@ -82,7 +110,7 @@ export function usePrinter() {
   return {
     invoice: useCallback(async (invoiceId) => {
       const data = await post(`/invoices/${invoiceId}/print/`)
-      print('invoice', data, data.print.paper_size)
+      print('invoice', data, data.print.paper_size, 'portrait', null, true)
       return data
     }, [print]),
     challan: useCallback(async (orderId) => {
