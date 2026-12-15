@@ -1,7 +1,7 @@
 // pages/Reports.jsx — every report on screen, with Excel and PDF export. Daily sales is for one day; the others
 // take a period (This month, Last month, This quarter, This year, or your own dates); cans and dues are "as on today".
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../app/auth'
 import Icon from '../app/icons'
 import { Button, Card, DataTable, ErrorNote, Input, PageHead, PeriodBar, Select, StatCard, useLoad, useToast } from '../app/ui'
@@ -38,6 +38,7 @@ function cell(value, type) {
 export default function Reports() {
   const toast = useToast()
   const { can, company } = useAuth()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const presets = periodPresets(company?.fy_start_month)
   const list = useLoad(() => get('/reports/'), [])
@@ -119,10 +120,11 @@ export default function Reports() {
         )}
         <div style={{ padding: '16px 18px 4px' }}>
           <h2 className="card-title">{r ? r.title : INFO[name]?.title}</h2>
-          {r?.subtitle && <p className="card-sub">{r.subtitle}</p>}
+          {r?.subtitle && <p className="card-sub">{r.subtitle}{name === 'dues' && can('masters.view_customer') ? ' · tap a customer to take their payment' : ''}</p>}
         </div>
         {report.error && <div style={{ padding: 16 }}><ErrorNote error={report.error} onRetry={report.reload} /></div>}
         <DataTable loading={report.loading} rows={r?.rows} empty="Nothing to show for this period."
+          onRow={name === 'dues' && can('masters.view_customer') ? (row) => navigate(`/customers/${row.id}`) : undefined}
           columns={(r?.columns || []).map((c) => ({ key: c.key, label: c.label, num: NUMERIC.includes(c.type), render: (row) => cell(row[c.key], c.type) }))}
           footer={r && Object.keys(r.totals || {}).length > 0 && (
             <tr>{r.columns.map((c, i) => (

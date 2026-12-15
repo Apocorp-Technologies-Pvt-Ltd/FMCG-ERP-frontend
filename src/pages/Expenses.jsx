@@ -207,6 +207,13 @@ export default function Expenses() {
   const reloadAll = () => { list.reload(); summary.reload() }
   const s = summary.data
   const source = (key) => num(s?.by_source.find((r) => r.paid_from === key)?.amount)
+  // office cash also pays back staff and drivers for bills they paid (Payments → Pay back): counted here only when no
+  // category, search or other source is chosen (a pay-back has none of those)
+  const paidBack = !filters.category && !words && ['', 'office'].includes(filters.paid_from) ? num(s?.office_paid_back) : 0
+  const officeBills = source('office')
+  const officeSub = !paidBack ? ''
+    : officeBills ? `${rupees(officeBills, { decimals: false })} on bills + ${rupees(paidBack, { decimals: false })} paid back to staff`
+      : 'paid back to staff & drivers'
   const rows = list.data?.results || []
 
   return (
@@ -220,7 +227,7 @@ export default function Expenses() {
       <div className="grid" style={{ marginBottom: 16 }}>
         <StatCard label="Spent" value={s ? rupees(s.total, { decimals: false }) : '…'} tone="bad" sub={s ? `${s.count} expense${s.count === 1 ? '' : 's'}` : ''} />
         <StatCard label="Paid by staff & drivers" value={s ? rupees(source('staff'), { decimals: false }) : '…'} sub="from collections or own pocket" />
-        <StatCard label="Office cash" value={s ? rupees(source('office'), { decimals: false }) : '…'} />
+        <StatCard label="Office cash" value={s ? rupees(officeBills + paidBack, { decimals: false }) : '…'} sub={officeSub} />
         <StatCard label="Bank & UPI" value={s ? rupees(source('bank') + source('upi'), { decimals: false }) : '…'}
           sub={s?.by_category[0] ? `most on ${s.by_category[0].category}` : ''} />
       </div>

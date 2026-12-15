@@ -1,45 +1,43 @@
 // pages/CustomerForm.jsx — add or change a customer: details, drop locations and (owner) special rates — all saved
-// with ONE Save button — plus their cans, deposit and dues.
+// with ONE Save button — plus their dues (with "Receive payment": the money clears their oldest bills first), their
+// cans, and their statement for a period as a PDF.
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../app/auth'
 import Icon from '../app/icons'
 import { BalanceNote, BannerButton, Button, Card, Check, Counter, DataTable, ErrorNote, Field, Figure, Input, Loading, Modal, OrderBadge, PageHead,
-  Select, Switch, Textarea, useLoad, useToast } from '../app/ui'
-import { get, patch, post, qs } from '../lib/api'
-import { amount, dayShort, dayTime, decimalInput, digits, isoToday, num, rupees } from '../lib/format'
+  PeriodBar, Select, Switch, Textarea, useLoad, useToast } from '../app/ui'
+import { ReceivePaymentModal } from '../components/OrderActions'
+import { download, get, patch, post, qs } from '../lib/api'
+import { depositText } from '../lib/cans'
+import { amount, dayShort, dayTime, decimalInput, digits, isoToday, num, periodPresets, qty, rupees } from '../lib/format'
 
 const blankAddress = (address = '') => ({ key: Math.random().toString(36).slice(2), label: 'Main', address, landmark: '', area: '',
   map_link: '', receiver_name: '', receiver_mobile: '', is_default: false, is_active: true })
 
-/** Cans or deposit outside an order: opening balance, empties returned on their own, deposit given back. */
-/** Owner only: cans and deposit outside an order. The deposit follows the cans (₹ per can × cans given − × cans back)
- *  until the owner types a different amount — e.g. 0 for cans a customer already had before any deposit was taken. */
-function CansAdjustModal({ customer, held, onClose, onDone }) {
+/** Owner only: cans and deposit outside an order — most often a customer who brings empties back without ordering
+ *  (each gives its deposit back in cash), or cans a customer already had when the system started. The deposit follows
+ *  the cans (₹ per can × cans given − × cans back) until the owner types a different amount. */
+function CansAdjustModal({ customer, onClose, onDone }) {
   const { company } = useAuth()
   const toast = useToast()
   const perCan = num(company?.can_deposit)
-  const [f, setF] = useState({ cans_in: 0, cans_out: 0, deposit: '', depositMode: 'take', typed: false, note: '' })
+  const [f, setF] = useState({ cans_in: 0, cans_out: 0, deposit: '', depositMode: 'return', typed: false, note: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const maxBack = held.available_cans + f.cans_out
-  const maxGiveBack = num(held.available_deposit)
   const setCans = (k, v) => setF((x) => {
     const next = { ...x, [k]: v }
     if (x.typed) return next
-    const auto = (next.cans_out - Math.min(next.cans_in, held.available_cans + next.cans_out)) * perCan
-    const capped = auto < 0 ? Math.max(auto, -maxGiveBack) : auto
-    return { ...next, deposit: capped ? Math.abs(capped).toFixed(2) : '', depositMode: capped < 0 ? 'return' : 'take' }
+    const auto = (next.cans_out - next.cans_in) * perCan
+    return { ...next, deposit: auto ? Math.abs(auto).toFixed(2) : '', depositMode: auto > 0 ? 'take' : 'return' }
   })
   const deposit = f.depositMode === 'take' ? num(f.deposit) : -num(f.deposit)
-  const problem = f.cans_in > maxBack ? `At most ${maxBack} can${maxBack === 1 ? '' : 's'} can come back.`
-    : -deposit > maxGiveBack ? `Only ${rupees(maxGiveBack)} of deposit is free to give back.` : null
   const save = async () => {
     setBusy(true)
     setError(null)
     try {
       await post('/cans/adjust/', { customer: customer.id, cans_in: f.cans_in, cans_out: f.cans_out, deposit: deposit.toFixed(2), note: f.note })
-      toast('Cans and deposit updated.')
+      toast(deposit < 0 ? `Saved · give ${customer.name} ${rupees(-deposit)}.` : 'Cans and deposit saved.')
       onDone()
     } catch (e) {
       setError(e)
@@ -47,24 +45,21 @@ function CansAdjustModal({ customer, held, onClose, onDone }) {
     }
   }
   return (
-    <Modal title="Cans & deposit" sub={`${customer.name} has ${held.cans} can${held.cans === 1 ? '' : 's'} · deposit held ${rupees(held.deposit)}`}
-      onClose={onClose} busy={busy} footer={<>
+    <Modal title="Cans & deposit" sub={`${customer.name} · outside an order`} onClose={onClose} busy={busy} footer={<>
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button kind="primary" busy={busy} disabled={(!f.cans_in && !f.cans_out && !num(f.deposit)) || !!problem} onClick={save}>Save</Button>
+        <Button kind="primary" busy={busy} disabled={!f.cans_in && !f.cans_out && !num(f.deposit)} onClick={save}>Save</Button>
       </>}>
       <div className="stack">
-        <p className="muted" style={{ fontSize: 13 }}>For cans and deposit outside an order — e.g. the cans a customer already had when you started using the system,
-          empties brought back on their own, or the deposit given back when they stop buying.</p>
-        <div className="can-row"><b>Cans given (or already with them)</b><Counter label="cans given" value={f.cans_out} onChange={(v) => setCans('cans_out', v)} /></div>
-        <div className="can-row">
-          <b>Empty cans brought back<small>at most {maxBack}{held.cans > held.available_cans ? ` (${held.cans - held.available_cans} promised on open orders)` : ''}</small></b>
-          <Counter label="cans back" value={f.cans_in} max={maxBack} onChange={(v) => setCans('cans_in', v)} />
-        </div>
+        <p className="muted" style={{ fontSize: 13 }}>For a customer who brings empty cans back without an order (each gives its deposit back),
+          or cans a customer already had when you started using the system. With an order, enter the empties on the order instead.</p>
+        <div className="can-row"><b>Empty cans brought back<small>any empty can, old ones too</small></b>
+          <Counter label="cans back" value={f.cans_in} max={999} onChange={(v) => setCans('cans_in', v)} /></div>
+        <div className="can-row"><b>Cans given (or already with them)</b><Counter label="cans given" value={f.cans_out} max={999} onChange={(v) => setCans('cans_out', v)} /></div>
         <div className="can-row">
           <b>Deposit<small>{perCan ? `₹${perCan} a can — change it if a different amount changed hands` : 'no deposit set in Settings'}</small></b>
           <div className="row" style={{ gap: 8 }}>
             <div className="segmented">
-              {[['take', 'Received'], ['return', 'Given back']].map(([v, l]) => (
+              {[['return', 'Given back'], ['take', 'Received']].map(([v, l]) => (
                 <button key={v} type="button" aria-pressed={f.depositMode === v} onClick={() => setF((x) => ({ ...x, depositMode: v, typed: true }))}>{l}</button>
               ))}
             </div>
@@ -74,57 +69,116 @@ function CansAdjustModal({ customer, held, onClose, onDone }) {
             </div>
           </div>
         </div>
-        <Input label="Note" value={f.note} maxLength={200} placeholder="e.g. Opening balance on 1 Dec" onChange={(e) => setF((x) => ({ ...x, note: e.target.value }))} />
-        <div className="can-note">After this: <b>{held.cans - f.cans_in + f.cans_out}</b> cans · deposit <b>{rupees(num(held.deposit) + deposit)}</b></div>
-        {problem && <div className="alert alert-error"><span>{problem}</span></div>}
+        <Input label="Note" value={f.note} maxLength={200} placeholder="e.g. Empties brought back, no order" onChange={(e) => setF((x) => ({ ...x, note: e.target.value }))} />
+        {deposit < 0 && <div className="can-note">Give {customer.name} <b>{rupees(-deposit)}</b> in cash.</div>}
         <ErrorNote error={error} />
       </div>
     </Modal>
   )
 }
 
-function AccountCard({ customer }) {
+/** The customer's can movements (each order's full cans out and empties back, and any adjustment), newest first. Only
+ *  the money matters to the business — each empty gives its deposit back — so no "cans held" balance is shown. */
+function CansCard({ customer }) {
   const { can } = useAuth()
   const cans = useLoad(() => get(`/customers/${customer.id}/cans/`), [customer.id])
   const [adjusting, setAdjusting] = useState(false)
   const d = cans.data
   return (
-    <Card title="Cans, deposit and dues" actions={d && can('ledger.add_canentry') && <Button size="sm" icon="can" onClick={() => setAdjusting(true)}>Cans &amp; deposit</Button>}>
+    <Card title="Cans" sub="full cans out and empties back" actions={d && can('ledger.add_canentry') && <Button size="sm" icon="can" onClick={() => setAdjusting(true)}>Empties without an order</Button>}>
       {!d ? <Loading /> : <>
-        <div className="figures">
-          <Figure label="Cans with them" value={d.cans} />
-          <Figure label="Deposit held" value={rupees(d.deposit)} />
-          {num(d.due) < 0
-            ? <Figure label="Paid extra (credit)" value={rupees(-num(d.due))} tone="good" />
-            : <Figure label="Amount due" value={rupees(d.due)} tone={num(d.due) > 0 ? 'due' : 'good'} />}
-        </div>
-        {(num(d.paid_extra) > 0 || num(d.advance) > 0) && <BalanceNote account={d} name={customer.name} style={{ marginTop: 10 }} />}
-        {d.credit_limit !== null && d.credit_limit !== undefined && (
-          <div className={`can-note${num(d.exposure) > num(d.credit_limit) ? ' due' : ''}`} style={{ marginTop: 10 }}>
-            Credit limit <b>{rupees(d.credit_limit)}</b> · in use <b>{rupees(d.exposure)}</b>
-            {num(d.on_order) !== 0 && <> (amount due {rupees(d.due)} + orders not billed yet {rupees(d.on_order)})</>} ·{' '}
-            {num(d.exposure) > num(d.credit_limit)
-              ? <>over by <b>{rupees(num(d.exposure) - num(d.credit_limit))}</b>: new orders wait for approval</>
-              : <><b>{rupees(num(d.credit_limit) - num(d.exposure))}</b> still free</>}
-          </div>
-        )}
         {(d.open_cans_out > 0 || d.open_cans_in > 0) && (
-          <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>Open orders will add {d.open_cans_out} and take back {d.open_cans_in} when delivered.</p>
+          <p className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>Open orders: {d.open_cans_out} full out, {d.open_cans_in} empties back when delivered.</p>
         )}
-        {d.entries.length > 0 && (
-          <div style={{ marginTop: 12 }}>
-            <div className="section-label">Can history</div>
-            {d.entries.slice(0, 8).map((e) => (
-              <div key={e.id} className="row between" style={{ padding: '6px 0', borderBottom: '1px solid var(--line-2)', fontSize: 13 }}>
-                <span>{dayTime(e.at)} · {e.order_number || e.note || 'Adjustment'}</span>
-                <span className="mono">{e.cans_out ? `+${e.cans_out}` : ''}{e.cans_out && e.cans_in ? ' / ' : ''}{e.cans_in ? `−${e.cans_in}` : ''}{num(e.deposit) ? ` · ₹${amount(e.deposit)}` : ''}</span>
-              </div>
+        {!d.entries.length ? <p className="muted" style={{ fontSize: 13 }}>No cans yet.</p> : d.entries.slice(0, 8).map((e) => (
+          <div key={e.id} className="row between" style={{ padding: '6px 0', borderBottom: '1px solid var(--line-2)', fontSize: 13 }}>
+            <span>{dayTime(e.at)} · {e.order_number || e.note || 'Adjustment'}</span>
+            <span className="mono">{e.cans_out ? `${e.cans_out} out` : ''}{e.cans_out && e.cans_in ? ' · ' : ''}{e.cans_in ? `${e.cans_in} back` : ''}
+              {num(e.deposit) ? ` · ${depositText(num(e.deposit), rupees).toLowerCase()}` : ''}</span>
+          </div>
+        ))}
+      </>}
+      {adjusting && <CansAdjustModal customer={customer} onClose={() => setAdjusting(false)} onDone={() => { setAdjusting(false); cans.reload() }} />}
+    </Card>
+  )
+}
+
+/** What the customer owes and the bills still owing, oldest first, with "Receive payment": the customer pays all or
+ *  part of their dues and the money clears their oldest bills first (no adding up invoices by hand). */
+function DuesCard({ customer, onChanged }) {
+  const navigate = useNavigate()
+  const { can } = useAuth()
+  const dues = useLoad(() => get(`/customers/${customer.id}/bills/`), [customer.id])
+  const [receiving, setReceiving] = useState(false)
+  const d = dues.data
+  const due = num(d?.due)
+  return (
+    <Card title="Dues" pad={false} className="mt"
+      sub={!d ? '' : due > 0 ? `${customer.name} owes ${rupees(due)}` : due < 0 ? `${rupees(-due)} in credit` : 'nothing due'}
+      actions={d && due > 0 && can('ledger.add_payment') && <Button kind="success" icon="rupee" onClick={() => setReceiving(true)}>Receive payment</Button>}>
+      {dues.error ? <div style={{ padding: 16 }}><ErrorNote error={dues.error} onRetry={dues.reload} /></div> : <>
+        {d && (num(d.paid_extra) > 0 || num(d.advance) > 0) && <div style={{ padding: '12px 16px 0' }}><BalanceNote account={d} name={customer.name} /></div>}
+        <DataTable loading={dues.loading} rows={d?.bills} onRow={(b) => navigate(`/orders/${b.order}`)} empty="No unpaid bills."
+          columns={[
+            { key: 'date', label: 'Date', render: (b) => dayShort(b.date) },
+            { key: 'number', label: 'Bill', render: (b) => <><span className="code">{b.invoice_number || b.number}</span>{b.invoice_number && <span className="sub">{b.number}</span>}</> },
+            { key: 'bill', label: 'Bill amount', num: true, className: 'hide-md', render: (b) => rupees(num(b.bill) + num(b.deposit)) },
+            { key: 'paid', label: 'Paid', num: true, className: 'hide-md', render: (b) => (num(b.paid) ? rupees(b.paid) : '—') },
+            { key: 'balance', label: 'Still due', num: true, render: (b) => <b>{rupees(b.balance)}</b> },
+          ]}
+          card={(b) => ({ title: b.invoice_number || b.number, right: <b className="mono">{rupees(b.balance)}</b>, lines: [dayShort(b.date)] })} />
+      </>}
+      {receiving && d && <ReceivePaymentModal customer={customer} dues={d} onClose={() => setReceiving(false)}
+        onDone={() => { setReceiving(false); dues.reload(); onChanged?.() }} />}
+    </Card>
+  )
+}
+
+/** The customer's statement for a period (they ask "how much did I take this month, and what do I owe?"): the figures
+ *  on screen, and the full statement — every bill and payment with the balance — as a PDF (or Excel) to print or send. */
+function StatementModal({ customer, onClose }) {
+  const { company } = useAuth()
+  const toast = useToast()
+  const presets = periodPresets(company?.fy_start_month).filter((p) => p.label !== 'Today')
+  const [range, setRange] = useState({ from: presets[0].from, to: presets[0].to })
+  const [busy, setBusy] = useState(null)
+  const url = `/customers/${customer.id}/statement/${qs({ date_from: range.from, date_to: range.to })}`
+  const data = useLoad(() => get(url), [url])
+  const save = async (kind) => {
+    setBusy(kind)
+    try {
+      const name = (customer.code || customer.name).replace(/[^\w-]+/g, '-')
+      await download(`${url}&export=${kind}`, `statement-${name}-${range.from}.${kind}`)
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+  const s = data.data
+  return (
+    <Modal title={`Statement — ${customer.name}`} sub="Bills, payments and the balance for a period" size="wide" onClose={onClose} footer={<>
+        <Button onClick={onClose}>Close</Button>
+        <Button icon="download" busy={busy === 'xlsx'} disabled={!s || !!busy} onClick={() => save('xlsx')}>Excel</Button>
+        <Button kind="primary" icon="download" busy={busy === 'pdf'} disabled={!s || !!busy} onClick={() => save('pdf')}>Download PDF</Button>
+      </>}>
+      <div className="stack" style={{ gap: 16 }}>
+        <div className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }}>
+          <PeriodBar from={range.from} to={range.to} presets={presets} onChange={(from, to) => setRange({ from, to })} />
+        </div>
+        {data.error ? <ErrorNote error={data.error} onRetry={data.reload} /> : !s ? <Loading /> : <>
+          <div className="figures">
+            {s.summary.map((x) => (
+              <Figure key={x.label} label={x.label} value={x.type === 'money' ? rupees(x.value) : x.type === 'qty' ? `${qty(x.value)} L` : String(x.value)} />
             ))}
           </div>
-        )}
-      </>}
-      {adjusting && <CansAdjustModal customer={customer} held={d} onClose={() => setAdjusting(false)} onDone={() => { setAdjusting(false); cans.reload() }} />}
-    </Card>
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            Brought forward {rupees(s.opening)} · {s.rows.length - 1} line{s.rows.length === 2 ? '' : 's'} in this period. The PDF lists every bill
+            (what they took) and every payment with the balance after each.
+          </p>
+        </>}
+      </div>
+    </Modal>
   )
 }
 
@@ -143,6 +197,7 @@ export default function CustomerForm() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [loadError, setLoadError] = useState(null)
+  const [statement, setStatement] = useState(false)
   const orders = useLoad(() => (isNew || !can('sales.view_salesorder') ? Promise.resolve(null)
     : get(`/orders/${qs({ customer: id, page_size: 10 })}`)), [id, can])
 
@@ -240,7 +295,7 @@ export default function CustomerForm() {
               )}
             </div>
           </Card>
-          {!isNew && <AccountCard customer={f} />}
+          {!isNew && <CansCard customer={f} />}
         </div>
 
         <Card title="Drop locations" sub="where the driver delivers"
@@ -279,6 +334,8 @@ export default function CustomerForm() {
       </div>
       </fieldset>
 
+      {!isNew && (can('sales.view_salesorder') || can('ledger.add_payment')) && <DuesCard customer={f} onChanged={orders.reload} />}
+
       {!isNew && mayRates && (
         <Card title="Special rates for this customer" sub="leave empty to use the default rate · saved with the Save button below" pad={false} className="mt">
           <DataTable loading={!rates} rows={rates || []} empty="No active products." columns={[
@@ -300,7 +357,8 @@ export default function CustomerForm() {
       )}
 
       {!isNew && can('sales.view_salesorder') && (
-        <Card title="Recent orders" pad={false} className="mt">
+        <Card title="Recent orders" pad={false} className="mt"
+          actions={<Button size="sm" icon="download" onClick={() => setStatement(true)}>Statement (PDF)</Button>}>
           <DataTable loading={orders.loading} rows={orders.data?.results} onRow={(o) => navigate(`/orders/${o.id}`)} empty="No orders yet."
             columns={[
               { key: 'number', label: 'Order no.', render: (o) => <span className="code">{o.number}</span> },
@@ -314,6 +372,7 @@ export default function CustomerForm() {
         </Card>
       )}
 
+      {statement && <StatementModal customer={f} onClose={() => setStatement(false)} />}
       {error && <div className="mt"><ErrorNote error={error} /></div>}
       {mayEdit ? (
         <div className="action-bar">

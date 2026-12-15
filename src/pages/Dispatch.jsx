@@ -8,7 +8,7 @@ import { useAuth } from '../app/auth'
 import { usePrinter } from '../app/printing'
 import { BannerButton, Button, Card, Check, Empty, ErrorNote, Input, Loading, Modal, OrderBadge, PageHead, SearchInput, Select,
   useLoad, useToast } from '../app/ui'
-import { CollectModal, DeliveryModal, readLast, saveLast, signedDecimal } from '../components/OrderActions'
+import { CollectModal, readLast, saveLast, signedDecimal } from '../components/OrderActions'
 import { download, get, post, qs } from '../lib/api'
 import { day, dayTime, isoToday, num, rupees, time } from '../lib/format'
 
@@ -262,7 +262,7 @@ export default function Dispatch() {
             ))}
           </Card>
 
-          <Card title="Out for delivery" sub={`${data.out_for_delivery.length} with drivers · record a whole trip from its page, or one order here`} pad={false}>
+          <Card title="Out for delivery" sub={`${data.out_for_delivery.length} with drivers · results are recorded on the trip's page (or the order's page)`} pad={false}>
             {!data.out_for_delivery.length ? <Empty icon="truck">No drivers are out right now.</Empty>
               : data.out_for_delivery.map((o) => (
                 <OrderRow key={o.id} o={{ ...o, area: [o.trip && `${o.trip.number} · ${o.trip.driver_name} · since ${time(o.trip.dispatched_at)}`, o.area].filter(Boolean).join(' · ') }}>
@@ -270,7 +270,8 @@ export default function Dispatch() {
                     onClick={() => run(`challan-${o.id}`, () => printer.challan(o.id))}>Challan</Button>
                   <Button icon="download" title="Download the challan as PDF" className="hide-phone" busy={busy === `pdf-${o.id}`}
                     onClick={() => run(`pdf-${o.id}`, () => download(`/orders/${o.id}/challan/pdf/`, `challan-${o.number.replace(/[^\w-]+/g, '-')}.pdf`))}>PDF</Button>
-                  {mayRecord && <Button kind="success" icon="check" onClick={() => setModal({ kind: 'delivery', order: asOrder(o), trip: o.trip })}>Result</Button>}
+                  {o.trip && <Button kind={mayRecord ? 'success' : undefined} icon={mayRecord ? 'check' : 'eye'}
+                    onClick={() => navigate(`/dispatch/trips/${o.trip.id}`)}>{mayRecord ? 'Record on trip' : 'Trip'}</Button>}
                 </OrderRow>
               ))}
           </Card>
@@ -301,7 +302,6 @@ export default function Dispatch() {
       )}
 
       {modal?.kind === 'send' && <SendOutModal orders={chosen} onClose={() => setModal(null)} onDone={sent} />}
-      {modal?.kind === 'delivery' && <DeliveryModal order={modal.order} trip={modal.trip} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'collect' && <CollectModal order={modal.order} onClose={() => setModal(null)} onDone={done} />}
     </div>
   )

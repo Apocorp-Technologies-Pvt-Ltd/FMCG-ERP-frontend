@@ -6,16 +6,23 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../app/auth'
-import { Button, Card, DataTable, Empty, ErrorNote, Input, Modal, PageHead, PeriodBar, ReasonModal, Select, StatCard, useLoad, useToast } from '../app/ui'
+import { Button, Card, DataTable, Empty, ErrorNote, Input, Modal, PageHead, PeriodBar, ReasonModal, Segmented, Select, StatCard, useLoad, useToast } from '../app/ui'
 import { get, post, qs } from '../lib/api'
 import { dayTime, decimalInput, num, periodPresets, rupees } from '../lib/format'
 
+/** Where the money for a pay-back came from: usually the day's cash at the shop, sometimes the owner's own money. */
+const PAID_FROM = [
+  { value: 'office', label: 'Office cash' },
+  { value: 'own', label: 'My own money' },
+]
+
 /** Money between the owner and a counter person or driver. take: they hand over what they hold (all, or part).
- *  payBack: the owner gives back what they paid from their own pocket (all, or part). */
+ *  payBack: the owner gives back what they paid from their own pocket (all, or part), from office cash or own money. */
 function MoneyModal({ person, payBack, onClose, onDone }) {
   const most = Math.abs(num(person.amount))
   const [amount, setAmount] = useState(String(most))
   const [note, setNote] = useState('')
+  const [paidFrom, setPaidFrom] = useState('office')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const value = num(amount)
@@ -23,7 +30,8 @@ function MoneyModal({ person, payBack, onClose, onDone }) {
     setBusy(true)
     setError(null)
     try {
-      onDone(await post(payBack ? '/payments/pay-back/' : '/payments/hand-over/', { receiver: person.receiver, amount, note }))
+      onDone(await (payBack ? post('/payments/pay-back/', { receiver: person.receiver, amount, note, paid_from: paidFrom })
+        : post('/payments/hand-over/', { receiver: person.receiver, amount, note })))
     } catch (e) {
       setError(e)
       setBusy(false)
@@ -45,8 +53,14 @@ function MoneyModal({ person, payBack, onClose, onDone }) {
           hint={value < most && value > 0
             ? (payBack ? `You will still owe them ${rupees(most - value)}.` : `${rupees(most - value)} stays with ${person.name}.`)
             : `All of it — change the amount to ${payBack ? 'pay' : 'take'} part of it.`} />
+        {payBack && (
+          <div>
+            <div className="section-label">Paid from</div>
+            <Segmented value={paidFrom} onChange={setPaidFrom} options={PAID_FROM} ariaLabel="Paid from" />
+          </div>
+        )}
         <Input label="Note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)}
-          placeholder={payBack ? 'e.g. cash at the shop, by GPay' : 'e.g. at the shop, evening cash'} />
+          placeholder={payBack ? 'e.g. for the diesel bill, by GPay' : 'e.g. at the shop, evening cash'} />
         {error && !error.errors?.amount && <ErrorNote error={error} />}
       </div>
     </Modal>
@@ -145,8 +159,9 @@ function WithStaff({ presets, onChanged }) {
       {moving && <MoneyModal person={moving.person} payBack={moving.payBack} onClose={() => setMoving(null)} onDone={(res) => {
         const name = moving.person.name
         if (moving.payBack) {
-          toast(num(res.still_owed) > 0 ? `${rupees(res.amount)} paid back to ${name}. You still owe them ${rupees(res.still_owed)}.`
-            : `${rupees(res.amount)} paid back to ${name}. You owe them nothing now.`)
+          const from = res.paid_from === 'own' ? 'from your own money' : 'from office cash'
+          toast(num(res.still_owed) > 0 ? `${rupees(res.amount)} paid back to ${name} ${from}. You still owe them ${rupees(res.still_owed)}.`
+            : `${rupees(res.amount)} paid back to ${name} ${from}. You owe them nothing now.`)
         } else {
           toast(num(res.still_held) > 0 ? `${rupees(res.amount)} received from ${name}. ${rupees(res.still_held)} still with them.`
             : `${rupees(res.amount)} received from ${name}. They hold nothing now.`)
@@ -184,7 +199,7 @@ export default function Payments() {
   return (
     <div>
       <PageHead title="Payments" sub="Cash and UPI / GPay received, and who received it"
-        actions={<span className="banner-sub" style={{ margin: 0 }}>Record a payment from its order page</span>} />
+        actions={<span className="banner-sub" style={{ margin: 0 }}>Take a payment on the customer&rsquo;s page (their dues) or the order&rsquo;s page</span>} />
       {can('ledger.hand_over_payment') && <div style={{ marginBottom: 16 }}><WithStaff presets={presets} onChanged={list.reload} /></div>}
       {seeList && <>
       <div className="grid" style={{ marginBottom: 16 }}>

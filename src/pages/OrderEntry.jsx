@@ -12,7 +12,7 @@ import { BalanceNote, Button, Card, Check, Counter, ErrorNote, Field, Input, Loa
 import CustomerPicker from '../components/CustomerPicker'
 import { get, patch, post } from '../lib/api'
 import { amountInWords, computeTotals } from '../lib/calc'
-import { CAN_LITRES, cansFor, inCans, orderDeposit, packsText } from '../lib/cans'
+import { CAN_LITRES, cansFor, depositText, inCans, orderDeposit, packsText } from '../lib/cans'
 import { amount, decimalInput, isoToday, num, qty, rupees } from '../lib/format'
 
 const REMARK_CHIPS = ['Deliver before 11 am', 'Call before reaching', 'Collect cash on delivery']
@@ -41,8 +41,9 @@ function RateNote({ line, pct }) {
 }
 
 /** The returnable-cans box. Full cans start at what the items need (each flavour in its own 10-litre cans) and can be
- *  changed with − / +; the empties brought back are counted in; the deposit follows. */
-function CansBox({ customer, loaded, cansOut, setCansOut, autoOut, typed, back, setBack, allowPrevious, setAllowPrevious, held, available, deposit, perCan, perFlavour, counted }) {
+ *  changed with − / +. Every empty can brought back gives its deposit back — whichever order it went out with, even one
+ *  from before the system — so the deposit is simply (full out − empties back) × ₹ a can. */
+function CansBox({ customer, cansOut, setCansOut, autoOut, typed, back, setBack, deposit, perCan, perFlavour, counted }) {
   if (counted) {
     return (
       <div className="can-note">
@@ -51,15 +52,8 @@ function CansBox({ customer, loaded, cansOut, setCansOut, autoOut, typed, back, 
       </div>
     )
   }
-  const previousCans = customer && allowPrevious ? Math.max(0, back - available) : 0
-  const after = held - Math.min(back, available) + cansOut
   return (
     <div>
-      <div className="can-note" style={{ marginBottom: 6 }}>
-        {!customer ? 'Choose the customer to see the cans they hold.'
-          : !loaded ? <>Loading the cans <b>{customer.name}</b> holds…</>
-            : <><b>{customer.name}</b> holds <b>{plural(held, 'can')}</b> now{available < held ? ` (${held - available} already promised back on another order)` : ''}.</>}
-      </div>
       <div className="can-row">
         <b>Full cans going out
           <small>
@@ -73,35 +67,20 @@ function CansBox({ customer, loaded, cansOut, setCansOut, autoOut, typed, back, 
       </div>
       <div className="can-row">
         <b>Empty cans brought back
-          <small>
-            {!customer ? 'at the counter, or by the driver'
-              : previousCans > 0 ? `${available} tracked + ${previousCans} previous untracked`
-                : allowPrevious ? 'including previous untracked cans'
-                  : `at most ${available}`}
-          </small>
+          <small>{!customer ? 'at the counter, or by the driver' : 'any empty can, old ones too — each gives its deposit back'}</small>
         </b>
-        <Counter label="empty cans back" value={back} max={customer && allowPrevious ? 999 : available} onChange={setBack} />
+        <Counter label="empty cans back" value={back} max={999} onChange={setBack} />
       </div>
-      {customer && loaded && (
-        <div style={{ padding: '4px 0 10px' }}>
-          <Check checked={allowPrevious} onChange={(v) => { setAllowPrevious(v); if (!v && back > available) setBack(available) }}>
-            Customer also had previous untracked cans
-          </Check>
-        </div>
-      )}
       <div className="can-row">
         <b>Can deposit
           <small>
             {perCan
-              ? `₹${perCan} × ${cansOut} out${back ? ` − ₹${perCan} × ${back} back` : ''}${previousCans > 0 ? ' (untracked cans have ₹0 deposit)' : ''}`
+              ? `₹${perCan} × ${cansOut} out${back ? ` − ₹${perCan} × ${back} back` : ''}${deposit < 0 ? ' · comes off the bill' : ''}`
               : 'no deposit set in Settings'}
           </small>
         </b>
-        <b className="mono" style={{ fontSize: 15, color: deposit < 0 ? 'var(--green)' : 'var(--primary)' }}>
-          {deposit > 0 ? `Take ${rupees(deposit)}` : deposit < 0 ? `Give back ${rupees(-deposit)}` : '₹0'}
-        </b>
+        <b className="mono" style={{ fontSize: 15, color: deposit < 0 ? 'var(--green)' : 'var(--primary)' }}>{depositText(deposit, rupees)}</b>
       </div>
-      {customer && <div className="can-row"><b>Cans with {customer.name} after this order</b><b className="mono" style={{ fontSize: 16 }}>{after}</b></div>}
     </div>
   )
 }
@@ -127,7 +106,6 @@ export default function OrderEntry() {
     po_number: '', order_date: isoToday() })
   const [back, setBack] = useState(0)
   const [backTouched, setBackTouched] = useState(false)
-  const [allowPrevious, setAllowPrevious] = useState(false)
   const [outTyped, setOutTyped] = useState(null)   // full cans typed with − / + (null = what the items need)
   const outChecked = useRef(!editing)             // a saved order: was its number of full cans typed by hand?
   const [account, setAccount] = useState(null)   // the customer's cans + deposit, from the server (this order left out)
@@ -166,7 +144,6 @@ export default function OrderEntry() {
         order_date: o.order_date })
       setBack(o.cans_returned)
       setBackTouched(true)
-      setAllowPrevious((o.previous_cans || 0) > 0)
     }).catch(setLoadError)
   }, [editing, id])
 
@@ -209,7 +186,6 @@ export default function OrderEntry() {
     const def = c?.addresses?.find((a) => a.is_default && a.is_active) || c?.addresses?.find((a) => a.is_active)
     setAddressId(def ? String(def.id) : '')
     setBackTouched(false)
-    setAllowPrevious(false)
     touch()
     if (c) setTimeout(() => filterRef.current?.focus({ preventScroll: true }), 50)
   }
@@ -234,10 +210,10 @@ export default function OrderEntry() {
   const cansOut = counted ? order.cans_out : outTyped ?? autoOut
   const perFlavour = canLines.map((l) => `${l.name} ${plural(cansFor(l.quantity), 'can')}`)
   // num(): a missing figure counts as 0, never NaN (e.g. an out-of-date server that does not send it)
-  const held = account ? num(account.cans) : 0
-  const available = account ? num(account.available_cans) : 0
-  const refundable = account ? num(account.available_deposit) : 0
-  const deposit = counted ? num(order.deposit) : orderDeposit(cansOut, back, perCan, refundable)
+  // the usual swap fills in the empties (empties back for full cans out, as many as the system counted with them);
+  // the counter changes the number to what really came back
+  const usualBack = account ? Math.max(0, num(account.cans) - num(account.open_cans_in)) : 0
+  const deposit = counted ? num(order.deposit) : orderDeposit(cansOut, back, perCan)
   const toCollect = num(shown.total) + deposit
 
   // credit limit: the credit in use — amount due + orders not billed yet (this order left out) — plus this order: the server's check
@@ -260,8 +236,8 @@ export default function OrderEntry() {
   // empties default to the usual swap (empties back for full cans out), until someone changes the number
   useEffect(() => {
     if (backTouched || counted) return
-    setBack(Math.max(0, Math.min(available, cansOut)))
-  }, [available, cansOut, backTouched, counted])
+    setBack(Math.max(0, Math.min(usualBack, cansOut)))
+  }, [usualBack, cansOut, backTouched, counted])
 
   const add = useCallback((product) => {
     if (locked) return
@@ -286,18 +262,15 @@ export default function OrderEntry() {
   }
   const setDetail = (k, v) => { setDetails((d) => ({ ...d, [k]: v })); touch() }
 
-  const previousCans = customer && allowPrevious ? Math.max(0, back - available) : 0
   const notWhole = canLines.find((l) => !Number.isInteger(num(l.quantity)))
-  const canProblem = account && !counted && !allowPrevious && back > available
-    ? `${customer.name} has only ${available} empty can${available === 1 ? '' : 's'} to give back. Lower the empty cans.` : null
-  const problem = locked ? canProblem
+  const problem = locked ? null
     : !customer ? 'Choose the customer first.'
       : !lines.length ? 'Add at least one item.'
         : lines.some((l) => num(l.quantity) <= 0 || num(l.rate) <= 0) ? 'Every item needs a quantity and a rate more than 0.'
           : notWhole ? `${notWhole.name}: enter whole litres (packs are 10, 5 and 1 litre).`
             : lines.some((l) => num(l.discountPct) > 100) ? 'A line discount cannot be more than 100 %.'
             : num(details.freight) > 1000000 ? 'That freight amount is too large.'
-              : canProblem || (totals.discountTooBig ? 'The discount is more than the sub-total.' : null)
+              : totals.discountTooBig ? 'The discount is more than the sub-total.' : null
 
   const save = async (andPrint) => {
     if (loadingCustomer) { setError({ message: `Loading ${(picking || customer).name}’s details — one moment, then save.` }); return }
@@ -308,7 +281,6 @@ export default function OrderEntry() {
       delivery_address: addressId ? Number(addressId) : null }
     if (!counted) {
       body.cans_returned = Math.max(0, Math.trunc(num(back)))
-      body.previous_cans = Math.max(0, Math.trunc(num(previousCans)))
       if (outTyped !== null) body.cans_out = Math.max(0, Math.trunc(num(outTyped)))
     }
     if (!locked) {
@@ -503,15 +475,16 @@ export default function OrderEntry() {
                 {num(shown.roundOff) !== 0 && <><dt>Round off</dt><dd>{num(shown.roundOff) > 0 ? '+' : '−'} {amount(Math.abs(num(shown.roundOff)))}</dd></>}
                 <dt className="grand">Bill total</dt><dd className="grand">{rupees(shown.total)}</dd>
                 {deposit !== 0 && <><dt>Can deposit ({deposit > 0 ? 'take' : 'give back'})</dt><dd>{deposit > 0 ? '+' : '−'} {amount(Math.abs(deposit))}</dd>
-                  <dt className="grand">To collect</dt><dd className="grand">{rupees(toCollect)}</dd></>}
+                  {toCollect >= 0
+                    ? <><dt className="grand">To collect</dt><dd className="grand">{rupees(toCollect)}</dd></>
+                    : <><dt className="grand">Customer’s credit</dt><dd className="grand" style={{ color: 'var(--green)' }}>{rupees(-toCollect)}</dd></>}</>}
               </dl>
             )}
           </Card>
 
           <Card title="Returnable cans" sub={`each flavour in its own 10-litre cans${perCan ? ` · deposit ₹${perCan} a can` : ''}`}>
-            <CansBox customer={customer} loaded={account !== null || !!accountError} cansOut={cansOut} autoOut={autoOut} typed={outTyped !== null}
-              back={back} allowPrevious={allowPrevious} setAllowPrevious={(v) => { setAllowPrevious(v); touch() }}
-              held={held} available={available} deposit={deposit} perCan={perCan} perFlavour={perFlavour} counted={counted}
+            <CansBox customer={customer} cansOut={cansOut} autoOut={autoOut} typed={outTyped !== null}
+              back={back} deposit={deposit} perCan={perCan} perFlavour={perFlavour} counted={counted}
               setCansOut={(v) => { setOutTyped(v === null || v === autoOut ? null : v); touch() }}
               setBack={(v) => { setBack(v); setBackTouched(true); touch() }} />
           </Card>
@@ -586,10 +559,10 @@ export default function OrderEntry() {
       <div className="action-bar">
         <div className="total-block grow">
           <div className="muted" style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '.04em', textTransform: 'uppercase' }}>
-            {deposit !== 0 ? 'To collect (bill + can deposit)' : 'Grand total'}
+            {toCollect < 0 ? 'Customer’s credit (cans given back are more than the bill)' : deposit !== 0 ? 'To collect (bill + can deposit)' : 'Grand total'}
           </div>
-          <div className="grand-figure">{rupees(toCollect)}</div>
-          {num(shown.total) > 0 && <div className="words hide-md">{amountInWords(money(toCollect))}</div>}
+          <div className="grand-figure">{rupees(Math.abs(toCollect))}</div>
+          {num(shown.total) > 0 && <div className="words hide-md">{amountInWords(money(Math.abs(toCollect)))}</div>}
         </div>
         <Button size="lg" icon="check" busy={busy === 'save'} disabled={!!busy || loadingCustomer} onClick={() => save(false)}
           title={loadingCustomer ? 'Loading the customer…' : 'Save (Ctrl+S)'}>Save</Button>
