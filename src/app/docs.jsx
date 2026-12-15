@@ -255,7 +255,7 @@ function ChallanCopy({ d, copy, cut }) {
 
       <div className="ch-notes">
         {(cans.out > 0 || cans.returned > 0) && (
-          <div><b>Cans:</b> {cans.out} full out  ·  collect {cans.returned} empty  ·  customer holds {cans.with_customer}  ·  empties collected: ______</div>
+          <div><b>Cans:</b> {cans.out} full out  ·  collect {cans.returned} empty  ·  empties collected: ______</div>
         )}
         <div><b>Temperature at loading:</b> {d.temperature !== null && d.temperature !== undefined ? `${qty(d.temperature)} °C` : '______ °C'}</div>
         {todo.length > 0 && <div><b>{todo.join('  ·  ')}</b></div>}

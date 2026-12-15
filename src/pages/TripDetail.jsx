@@ -1,7 +1,7 @@
 // pages/TripDetail.jsx — one trip (one vehicle, many orders): print its delivery sheet and challans, and when the
 // driver is back record the whole sheet in one go — delivered or not, empty cans back, money collected (which also
-// clears the customer's old bills, as the sheet's TOTAL does). Same rules as the server: no more empties than the
-// customer holds, no more money than the customer owes in all. The lines are worked out one after another, as the
+// clears the customer's old bills, as the sheet's TOTAL does). Same rules as the server: any empty can may come back
+// (each gives its deposit back), no more money than the customer owes in all. The lines are worked out one after another, as the
 // server saves them, so a customer's second order on the trip starts from what their first line leaves.
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -11,15 +11,16 @@ import { usePrinter } from '../app/printing'
 import { BannerButton, Button, Card, Check, Counter, ErrorNote, Loading, PageHead, StatusBadge, useLoad, useToast } from '../app/ui'
 import { get, post } from '../lib/api'
 import { dayTime, decimalInput, num, rupees } from '../lib/format'
+import { depositText } from '../lib/cans'
 import { workOutResults } from '../lib/tripResults'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const MODES = [{ value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI / GPay' }, { value: 'bank', label: 'Bank' }, { value: 'cheque', label: 'Cheque' }]
 
 const blankRow = (stop) => ({ result: '', received_by: stop.receiver_name || '', back: stop.cans_back,
-  allow_previous: (stop.previous_cans || 0) > 0, paid: '', mode: 'cash', fail_reason: '', fail_note: '' })
+  paid: '', mode: 'cash', fail_reason: '', fail_note: '' })
 
-/** "after line 4" / "after lines 4 and 5": the customer's earlier lines on this trip that the cans held count. */
+/** "after line 4" / "after lines 4 and 5": the customer's earlier lines on this trip that the new balance counts. */
 const afterLines = (lines) => (!lines.length ? ''
   : ` after line${lines.length === 1 ? '' : 's'} ${lines.length === 1 ? lines[0] : `${lines.slice(0, -1).join(', ')} and ${lines[lines.length - 1]}`}`)
 
@@ -79,8 +80,7 @@ export default function TripDetail() {
     const stops = chosen.map((s) => {
       const row = rows[s.id]
       if (row.result === 'failed') return { stop: s.id, delivered: false, fail_reason: row.fail_reason, fail_note: row.fail_note }
-      const previousCans = row.allow_previous ? Math.max(0, row.back - Math.max(0, worked[s.id]?.held ?? 0)) : 0
-      const body = { stop: s.id, delivered: true, received_by: row.received_by, cans_returned: row.back, previous_cans: previousCans }
+      const body = { stop: s.id, delivered: true, received_by: row.received_by, cans_returned: row.back }
       if (mayPay && num(row.paid) > 0) body.payment = { amount: decimalInput(row.paid, 2), mode: row.mode }
       return body
     })
@@ -166,18 +166,9 @@ export default function TripDetail() {
                         <td className="stop-empties">
                           <span className="stop-lbl">Empties back</span>
                           {row.result === 'delivered'
-                            ? <><Counter label={`empties back at ${s.customer.name}`} value={row.back} max={row.allow_previous ? 999 : Math.max(0, line.held)}
+                            ? <><Counter label={`empties back at ${s.customer.name}`} value={row.back} max={999}
                               onChange={(v) => setRow(s.id, { back: v })} />
-                              <div className="sub" style={{ marginTop: 4 }}>{s.cans_out} full out · holds {line.held}{afterLines(line.after)}</div>
-                              <div style={{ marginTop: 4 }}>
-                                <label className="check check-sm">
-                                  <input type="checkbox" checked={!!row.allow_previous} onChange={(e) => {
-                                    const v = e.target.checked
-                                    setRow(s.id, { allow_previous: v, ...(!v && row.back > line.held ? { back: Math.max(0, line.held) } : {}) })
-                                  }} />
-                                  <span>Previous untracked cans</span>
-                                </label>
-                              </div></>
+                              <div className="sub" style={{ marginTop: 4 }}>{s.cans_out} full out · deposit {depositText(line.deposit, rupees).toLowerCase()}</div></>
                             : <span className="muted">{s.cans_out} out / {s.cans_back} back</span>}
                         </td>
                         {mayPay && (
@@ -198,7 +189,8 @@ export default function TripDetail() {
                           </td>
                         )}
                         <td className="num stop-balance">
-                          {left !== null && <><span className="stop-lbl">New balance</span><b className="mono" style={{ color: left > 0.004 ? '#c2410c' : 'var(--green)' }}>{rupees(left)}</b></>}
+                          {left !== null && <><span className="stop-lbl">New balance</span><b className="mono" style={{ color: left > 0.004 ? '#c2410c' : 'var(--green)' }}>{rupees(left)}</b>
+                            {line.after.length > 0 && <div className="sub">{afterLines(line.after).trim()}</div>}</>}
                           {problems[s.id] && <div className="field-error">{problems[s.id]}</div>}
                         </td>
                       </>}

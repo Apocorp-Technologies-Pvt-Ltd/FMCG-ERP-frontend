@@ -8,6 +8,7 @@ import { BalanceNote, BannerButton, Button, Card, DataTable, ErrorNote, Loading,
 import { CollectModal, DeliveryModal, DispatchModal, PaymentForm } from '../components/OrderActions'
 import { download, get, post } from '../lib/api'
 import { amountInWords } from '../lib/calc'
+import { depositText } from '../lib/cans'
 import { amount, day, dayTime, num, qty, rupees } from '../lib/format'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -80,52 +81,33 @@ function Trail({ order }) {
   )
 }
 
-/** The order's cans as a sum anyone can check: what the customer holds, the empties coming back, the full cans going
- *  out, the deposit on this order, and what the customer holds after it. Cans are counted at delivery / collection. */
+/** The order's cans and the deposit that follows them: ₹ per can for each full can going out, back for each empty
+ *  coming back (any empty can, whichever order it went out with). The deposit is on the bill: below zero it comes off
+ *  what the customer pays. */
 export function CansSummary({ order, held }) {
-  const rate = num(held.deposit_per_can)
+  const rate = num(held?.deposit_per_can)
   const out = order.cans_out
   const back = order.cans_returned
   const deposit = num(order.deposit)
-  const after = order.delivery_type === 'pickup' ? 'collection' : 'delivery'
-  const cansAndMoney = (cans, money) => `${plural(cans, 'can')} · ${rupees(money)}`
-  const byFormula = rate > 0 && Math.round(deposit * 100) === Math.round((out - back) * rate * 100)
-  const formula = !(out || back) ? '' : byFormula ? `${out} × ₹${rate} − ${back} × ₹${rate}` : 'never more back than the deposit paid'
+  const done = order.cans_counted
   const row = (label, value, sub, cls = '') => (
     <div className={`amount-row ${cls}`} role="row"><span>{label}{sub && <small>{sub}</small>}</span><b>{value}</b></div>
   )
-  const depositRow = row('Deposit on this order', deposit > 0 ? `+ ${rupees(deposit)}` : deposit < 0 ? `− ${rupees(-deposit)}` : '₹0.00',
-    formula)
-
   if (order.status === 'cancelled') {
     return (
       <div className="amount-box" role="table" aria-label="Returnable cans">
-        {row('Order cancelled', order.cans_counted ? 'empties counted' : 'not counted',
-          order.cans_counted ? 'the empties already handed over stay counted' : 'no cans went out on this order')}
-        {row('Customer holds now', cansAndMoney(held.cans, held.deposit), null, 'key')}
+        {row('Order cancelled', done ? `${plural(back, 'empty can')} taken back` : 'no cans counted',
+          done ? 'their deposit was given back' : 'no cans went out on this order')}
       </div>
     )
   }
-  if (order.cans_counted) {
-    return (
-      <div className="amount-box" role="table" aria-label="Returnable cans">
-        {row('Empties brought back', `− ${back}`)}
-        {row('Full cans given', `+ ${out}`)}
-        {depositRow}
-        {row('Customer holds now', cansAndMoney(held.cans, held.deposit), 'this order included', 'key')}
-      </div>
-    )
-  }
-  const others = held.open_cans_out - out > 0 || held.open_cans_in - back > 0
+  const formula = rate > 0 && (out || back) ? `₹${rate} × ${out} out${back ? ` − ₹${rate} × ${back} back` : ''}` : ''
   return (
     <div className="amount-box" role="table" aria-label="Returnable cans">
-      {row('Customer holds now', cansAndMoney(held.cans, held.deposit), 'before this order')}
-      {row('Empties coming back', `− ${back}`)}
-      {row('Full cans going out', `+ ${out}`)}
-      {depositRow}
-      {row(`After ${after}`, cansAndMoney(held.cans - back + out, num(held.deposit) + deposit),
-        `${held.cans} − ${back} + ${out} = ${held.cans - back + out}`, 'key')}
-      {others && <p className="amount-words">This customer has other open orders; their cans are not in this sum.</p>}
+      {row(done ? 'Full cans given' : 'Full cans going out', String(out))}
+      {row(done ? 'Empty cans taken back' : 'Empty cans coming back', String(back))}
+      {row(deposit < 0 ? 'Deposit given back' : 'Deposit taken', depositText(deposit, rupees), formula, 'key')}
+      {deposit < 0 && <p className="amount-words">Comes off what the customer pays for this order.</p>}
     </div>
   )
 }
@@ -281,7 +263,7 @@ export default function OrderDetail() {
       </div>
 
       <div className="grid-2 mt">
-        <Card title="Returnable cans" sub={order.cans_counted ? 'counted on the customer’s can balance'
+        <Card title="Returnable cans" sub={order.cans_counted ? 'counted'
           : `each flavour in its own 10-litre cans · counted when ${order.delivery_type === 'pickup' ? 'collected' : 'delivered'}`}>
           <CansSummary order={order} held={held} />
         </Card>

@@ -1,14 +1,16 @@
-// components/OrderActions.jsx — the forms used on the order page and the dispatch desk: dispatch, delivery result,
-// customer pickup, and recording a payment (cash or UPI / GPay, and who received the money).
-// Limits (same as the server): no payment more than what is still due; no more empties back than the cans the
-// customer holds. At delivery / pickup the deposit is worked out again from the empties really brought back.
+// components/OrderActions.jsx — the forms used on the order page, the dispatch desk and the customer page: dispatch,
+// delivery result, customer pickup, taking money with an order, and taking money against a customer's dues.
+// Money (same as the server, ledger.services): taken with an order it pays that order first, then the customer's oldest
+// unpaid bills; taken on the customer page it pays their oldest bills. Never more than the customer owes in all.
+// Cans: any empty can may come back and gives its deposit back; at delivery / pickup the deposit is worked out again
+// from the empties really brought back.
 import { useEffect, useState } from 'react'
 import { useAuth } from '../app/auth'
 import Icon from '../app/icons'
 import { usePrinter } from '../app/printing'
 import { BalanceNote, Button, Check, Counter, ErrorNote, Field, Input, Loading, Modal, Segmented, Select, Textarea, useToast } from '../app/ui'
 import { get, post } from '../lib/api'
-import { orderDeposit } from '../lib/cans'
+import { depositText, orderDeposit } from '../lib/cans'
 import { decimalInput, digits, localDateTime, num, rupees } from '../lib/format'
 
 const LAST = 'ss.lastTrip'
@@ -19,9 +21,9 @@ const MODES = [{ value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI / G
 const rawDue = (order) => num(order.due ?? (num(order.total) + num(order.deposit) - num(order.paid)))
 const dueOf = (order) => Math.max(0, rawDue(order))
 const cents = (n) => Math.round(n * 100)
-/** Error text when a typed amount is more than what is still due (null when fine). */
-export const overLimit = (value, max) => (num(value) > 0 && cents(num(value)) > cents(max)
-  ? (max > 0 ? `Only ${rupees(max)} is still due — enter ${rupees(max)} or less.` : 'Nothing is due — this order is fully paid.') : null)
+/** Error text when a typed amount is more than what may be taken (null when fine). */
+export const overLimit = (value, max, where = 'in all') => (num(value) > 0 && cents(num(value)) > cents(max)
+  ? (max > 0 ? `Only ${rupees(max)} is due ${where} — enter ${rupees(max)} or less.` : 'Nothing is due.') : null)
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 /** "-4.5", "3" … for a temperature: digits, one dot, a minus sign only at the start, one decimal place. */
 export const signedDecimal = (v) => {
@@ -30,7 +32,7 @@ export const signedDecimal = (v) => {
   return (minus + decimalInput(text.replace(/-/g, ''), 1)).slice(0, 5)
 }
 
-/** The customer's cans and deposit as counted now (what delivery / pickup checks the empties against).
+/** The customer's account now (cans counted, deposit, and what they owe in all).
  *  null while loading, false if it could not be read. */
 function useCustomerCans(customerId) {
   const [account, setAccount] = useState(null)
@@ -44,39 +46,41 @@ function useCustomerCans(customerId) {
 }
 
 /** What the order will owe once its cans are counted with `back` empties: deposit worked out again, then the balance. */
-function useSettlement(order, account, back) {
+function useSettlement(order, back) {
   const { company } = useAuth()
-  const perCan = num(company?.can_deposit)
-  if (!account) return { deposit: num(order.deposit), due: dueOf(order), held: null, failed: account === false }
-  const deposit = orderDeposit(order.cans_out || 0, back, perCan, num(account.deposit))
-  return { deposit, due: Math.max(0, rawDue(order) - num(order.deposit) + deposit), held: num(account.cans) }
+  const deposit = orderDeposit(order.cans_out || 0, back, num(company?.can_deposit))
+  return { deposit, due: Math.max(0, rawDue(order) - num(order.deposit) + deposit) }
 }
 
-/** The empties counter for delivery / pickup, capped at the cans the customer holds, with the deposit that follows. */
+/** The most that may be taken with this order: what it owes (`orderDue`) plus what the customer owes on their other
+ *  bills — money over the order clears those, oldest first. The server works it out again when it saves. */
+export function mostFor(order, account, orderDue) {
+  if (!account) return orderDue
+  const billed = !!order.status && order.status !== 'confirmed'       // a billed order is already in the customer's due
+  const others = num(account.due) - (billed ? rawDue(order) : 0)
+  return Math.max(orderDue, orderDue + others)
+}
+
+/** "₹1,500 for this order + ₹2,000 on older bills" under the amount, when the customer owes more than this order. */
+function splitHint(orderDue, most) {
+  const older = Math.round((most - orderDue) * 100) / 100
+  return older > 0 ? `${rupees(orderDue)} for this order + ${rupees(older)} on older bills (cleared oldest first)` : undefined
+}
+
 /** What the customer owes in total, all orders (from the cans call the form makes anyway); nothing shown when nothing is due. */
 function Owes({ account }) {
   if (!account || !(num(account.due) > 0)) return null
   return <BalanceNote account={account} />
 }
 
-function EmptiesField({ order, label, back, setBack, allowPrevious, setAllowPrevious, settle }) {
-  const { held, deposit, failed } = settle
-  const previousCans = held !== null && allowPrevious ? Math.max(0, back - held) : 0
-  const hint = failed ? 'Could not read the cans the customer holds — the number is checked when you save.'
-    : held === null ? 'Checking the cans the customer holds…'
-    : `Customer holds ${plural(held, 'can')} · ${previousCans > 0 ? `${held} tracked + ${previousCans} previous untracked` : allowPrevious ? 'including previous untracked cans' : `at most ${held} back`} · deposit ${deposit > 0 ? `take ${rupees(deposit)}` : deposit < 0 ? `give back ${rupees(-deposit)}` : '₹0'}`
+/** The empties counter for delivery / pickup (any empty can, old ones too), with the deposit that follows. */
+function EmptiesField({ order, label, back, setBack, settle }) {
+  const hint = `Each empty gives its deposit back · deposit on this order: ${depositText(settle.deposit, rupees).toLowerCase()}`
   return (
-    <Field label={label} hint={hint} error={held !== null && !allowPrevious && back > held ? `They hold only ${plural(held, 'can')}.` : null}>
-      <div className="stack" style={{ gap: 8 }}>
-        <div className="row" style={{ gap: 10 }}>
-          <Counter label="empty cans back" value={back} max={allowPrevious ? 999 : (held ?? 1000)} onChange={setBack} />
-          <span className="muted" style={{ fontSize: 12.5 }}>{plural(order.cans_out || 0, 'full can')} with this order</span>
-        </div>
-        {held !== null && (
-          <Check checked={allowPrevious} onChange={(v) => { setAllowPrevious(v); if (!v && back > held) setBack(held) }}>
-            Customer also had previous untracked cans
-          </Check>
-        )}
+    <Field label={label} hint={hint}>
+      <div className="row" style={{ gap: 10 }}>
+        <Counter label="empty cans back" value={back} max={999} onChange={setBack} />
+        <span className="muted" style={{ fontSize: 12.5 }}>{plural(order.cans_out || 0, 'full can')} with this order</span>
       </div>
     </Field>
   )
@@ -133,22 +137,24 @@ export const linesTotal = (lines) => lines.reduce((s, l) => s + num(l.amount), 0
 export const filledLines = (lines) => lines.filter((l) => num(l.amount) > 0)
   .map((l) => ({ amount: l.amount, mode: l.mode, received_by: l.received_by, reference: l.mode === 'cash' ? '' : l.reference,
     note: l.mode === 'cash' ? l.note : '' }))
-/** Whether the lines can be saved against a balance of `max`: at least one amount, every amount has a receiver, and the
- *  total is not more than what is due. */
+/** Whether the lines can be saved against a cap of `max`: at least one amount, every amount has a receiver, and the
+ *  total is not more than `max` (the order balance, or all the customer's dues when older bills can be cleared too). */
 export const linesReady = (lines, max) => {
   const filled = filledLines(lines)
   return filled.length > 0 && filled.every((l) => l.received_by) && cents(linesTotal(lines)) <= cents(max)
 }
 
 /** The money-received lines: amount + how it was paid + who got it (cash now, online, or into a staff member's
- *  account), one or more, so a customer who pays part in cash and part online is recorded as each. `max` = what is
- *  still due; more than that shows an error and the caller blocks saving. */
-export function SplitPaymentFields({ lines, setLines, receivers, due, firstRef }) {
+ *  account), one or more, so a customer who pays part in cash and part online is recorded as each. `due` = what is
+ *  still owed on this order; `most` = the most that can be taken (all the customer's dues), so anything over `due`
+ *  clears older bills oldest-first. Over `most` shows an error and the caller blocks saving. */
+export function SplitPaymentFields({ lines, setLines, receivers, due, most, firstRef }) {
+  const cap = most ?? due
   const setLine = (i, changes) => setLines(lines.map((l, j) => (j === i ? { ...l, ...changes } : l)))
   const addLine = () => setLines([...lines, blankLine(lines[lines.length - 1]?.received_by || (receivers?.[0]?.value ?? ''))])
   const removeLine = (i) => setLines(lines.filter((_, j) => j !== i))
   const total = linesTotal(lines)
-  const over = cents(total) > cents(due)
+  const over = cents(total) > cents(cap)
   const many = lines.length > 1
   return (
     <div className="stack" style={{ gap: 14 }}>
@@ -161,8 +167,8 @@ export function SplitPaymentFields({ lines, setLines, receivers, due, firstRef }
             </div>
           )}
           <div className="form-grid">
-            <Field label={many ? 'Amount' : 'Amount received'} required hint={!many ? `Balance ${rupees(due)} · at most this` : undefined}
-              error={i === 0 && over ? overLimit(total, due) : null}>
+            <Field label={many ? 'Amount' : 'Amount received'} required hint={!many ? `Balance ${rupees(due)}` : undefined}
+              error={i === 0 && over ? overLimit(total, cap) : null}>
               <div className="input-prefix"><span>₹</span>
                 <input ref={i === 0 ? firstRef : undefined} className="input" inputMode="decimal" value={l.amount} placeholder="0"
                   aria-label={`Amount ${i + 1}`} onChange={(e) => setLine(i, { amount: decimalInput(e.target.value, 2) })}
@@ -186,8 +192,9 @@ export function SplitPaymentFields({ lines, setLines, receivers, due, firstRef }
         {total > 0 && (
           <span className="muted" style={{ fontSize: 12.5 }}>
             {many && <>Total {rupees(total)} · </>}
-            {over ? `That is more than the ${rupees(due)} due.`
-              : cents(total) === cents(due) ? 'This fully pays the balance.' : `${rupees(due - total)} will still be due.`}
+            {over ? `That is more than the ${rupees(cap)} owed in all.`
+              : cents(total) > cents(due) ? `${rupees(total - due)} goes to older bills, oldest first.`
+                : cents(total) === cents(due) ? 'This fully pays the balance.' : `${rupees(due - total)} will still be due.`}
           </span>
         )}
       </div>
@@ -195,13 +202,15 @@ export function SplitPaymentFields({ lines, setLines, receivers, due, firstRef }
   )
 }
 
-/** Record money received against an order — part or full, never more than what is still due, split across cash /
- *  online / a staff member's account if needed. Sits on the order page inside "Amount detail" (printing an invoice
- *  does not mean it is paid). */
+/** Record money received against an order — split across cash / online / a staff member's account if needed, and if
+ *  more than this order's balance is taken, the extra clears the customer's oldest unpaid bills (each its own entry);
+ *  never more than they owe in all. Sits on the order page inside "Amount detail" (printing an invoice is not
+ *  payment). */
 export function PaymentForm({ order, onDone, amountRef }) {
   const toast = useToast()
   const { user } = useAuth()
   const receivers = useReceivers()
+  const account = useCustomerCans(order.customer?.id ?? order.customer)
   const due = dueOf(order)
   const [lines, setLines] = useState([blankLine(`user:${user.id}`)])
   const [busy, setBusy] = useState(false)
@@ -212,8 +221,10 @@ export function PaymentForm({ order, onDone, amountRef }) {
     setError(null)
     try {
       const payments = filledLines(lines)
-      await post('/payments/', { order: order.id, payments })
-      toast(`Payment of ${rupees(linesTotal(lines))} recorded.`)
+      const saved = await post('/payments/', { order: order.id, payments })
+      const total = linesTotal(lines)
+      const others = [...new Set((saved || []).map((p) => p.order_number).filter((n) => n && n !== order.number))]
+      toast(`Payment of ${rupees(total)} recorded${others.length ? ` · also cleared ${others.join(', ')}` : ''}.`)
       setLines([blankLine(`user:${user.id}`)])
       onDone()
     } catch (err) {
@@ -222,22 +233,27 @@ export function PaymentForm({ order, onDone, amountRef }) {
       setBusy(false)
     }
   }
-  if (!receivers) return <Loading />
+  if (!receivers || account === null) return <Loading />
+  const most = mostFor(order, account || null, due)
+  const older = Math.round((most - due) * 100) / 100
   const setAmount = (amount) => setLines([{ ...blankLine(`user:${user.id}`), ...lines[0], amount }])
   return (
     <form className="stack" style={{ gap: 14 }} onSubmit={submit} aria-label="Record payment">
       <div className="row wrap" style={{ gap: 6 }}>
-        <button type="button" className="chip" onClick={() => setAmount(due.toFixed(2))}>Full balance {rupees(due)}</button>
+        {due > 0 && <button type="button" className="chip" onClick={() => setAmount(due.toFixed(2))}>Full balance {rupees(due)}</button>}
         {num(order.deposit) > 0 && num(order.deposit) < due && (
           <button type="button" className="chip" onClick={() => setAmount(num(order.deposit).toFixed(2))}>
             Can deposit only {rupees(order.deposit)}
           </button>
         )}
+        {older > 0 && (
+          <button type="button" className="chip" onClick={() => setAmount(most.toFixed(2))}>All dues {rupees(most)}</button>
+        )}
       </div>
-      <SplitPaymentFields lines={lines} setLines={setLines} receivers={receivers} due={due} firstRef={amountRef} />
+      <SplitPaymentFields lines={lines} setLines={setLines} receivers={receivers} due={due} most={most} firstRef={amountRef} />
       <ErrorNote error={error} />
       <div className="row" style={{ gap: 10 }}>
-        <Button type="submit" kind="success" icon="check" busy={busy} disabled={!linesReady(lines, due) || busy}>Save payment</Button>
+        <Button type="submit" kind="success" icon="check" busy={busy} disabled={!linesReady(lines, most) || busy}>Save payment</Button>
       </div>
     </form>
   )
@@ -316,7 +332,7 @@ export function DispatchModal({ order, onDone, onClose }) {
       size="wide" onClose={onClose} busy={busy} footer={<>
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
         <Button kind="primary" icon="truck" busy={busy} onClick={submit}
-          disabled={!f.driver || (f.vehicle === 'typed' && !f.vehicle_number.trim()) || (f.collect && !!overLimit(f.cash, due))}>
+          disabled={!f.driver || (f.vehicle === 'typed' && !f.vehicle_number.trim()) || (f.collect && !!overLimit(f.cash, due, 'on this order'))}>
           Dispatch{f.printChallan ? ' & print challan' : ''}
         </Button>
       </>}>
@@ -351,7 +367,7 @@ export function DispatchModal({ order, onDone, onClose }) {
           <div className="row wrap" style={{ gap: 18 }}>
             <Check checked={f.collect} onChange={(v) => set('collect', v)}>Driver collects money</Check>
             {f.collect && <div style={{ width: 280 }}><Money label="Amount to collect" value={f.cash} onChange={(v) => set('cash', v)}
-              hint={`Still due ${rupees(due)} (bill + can deposit − paid)`} error={overLimit(f.cash, due)} /></div>}
+              hint={`Still due ${rupees(due)} (bill + can deposit − paid)`} error={overLimit(f.cash, due, 'on this order')} /></div>}
           </div>
           <div>
             <Check checked={f.changeDrop} onChange={(v) => set('changeDrop', v)}>Change the drop details for this trip only</Check>
@@ -386,22 +402,21 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
   const account = useCustomerCans(order.customer?.id ?? order.customer)
   const [outcome, setOutcome] = useState(null)
   const [f, setF] = useState({ received_by: trip?.drop?.receiver_name || '', at: localDateTime(), signed: true, back: order.cans_returned || 0,
-    allowPrevious: true, reason: '', note: '' })
+    reason: '', note: '' })
   const [pay, setPay] = useState({ amount: trip?.cash_to_collect ? num(trip.cash_to_collect).toFixed(2) : '', mode: 'cash',
     received_by: trip?.driver ? `driver:${trip.driver}` : '', reference: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
-  const settle = useSettlement(order, account, f.back)
-  const tooManyBack = settle.held !== null && !f.allowPrevious && f.back > settle.held
+  const settle = useSettlement(order, f.back)
+  const most = mostFor(order, account || null, settle.due)
 
   const submit = async () => {
     setBusy(true)
     setError(null)
-    const previousCans = settle.held !== null && f.allowPrevious ? Math.max(0, f.back - settle.held) : 0
     const body = outcome === 'delivered'
       ? { delivered: true, received_by: f.received_by, delivered_at: new Date(f.at).toISOString(), signed_challan_received: f.signed,
-        cans_returned: f.back, previous_cans: previousCans, payment: mayPay && num(pay.amount) > 0 ? pay : null }
+        cans_returned: f.back, payment: mayPay && num(pay.amount) > 0 ? pay : null }
       : { delivered: false, fail_reason: f.reason, fail_note: f.note }
     try {
       const updated = await post(`/orders/${order.id}/delivery/`, body)
@@ -414,8 +429,8 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
   }
 
   const ready = outcome === 'delivered'
-    ? f.received_by.trim() && f.at && account !== null && !tooManyBack
-      && (!mayPay || (!overLimit(pay.amount, settle.due) && (!(num(pay.amount) > 0) || pay.received_by)))
+    ? f.received_by.trim() && f.at && account !== null
+      && (!mayPay || (!overLimit(pay.amount, most) && (!(num(pay.amount) > 0) || pay.received_by)))
     : outcome === 'failed' ? f.reason && (f.reason !== 'other' || f.note.trim()) : false
   return (
     <Modal title="Delivery result" sub={`${order.number}${due ? ` · ${rupees(due)} still due` : ' · fully paid'}`} size="wide" onClose={onClose} busy={busy} footer={<>
@@ -436,15 +451,14 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
           <div className="form-grid">
             <Input label="Received by" required value={f.received_by} onChange={(e) => set('received_by', e.target.value)} />
             <Input label="Delivered at" type="datetime-local" value={f.at} max={localDateTime()} onChange={(e) => set('at', e.target.value)} />
-            <EmptiesField order={order} label="Empty cans the driver brought back" back={f.back} setBack={(v) => set('back', v)}
-              allowPrevious={f.allowPrevious} setAllowPrevious={(v) => set('allowPrevious', v)} settle={settle} />
+            <EmptiesField order={order} label="Empty cans the driver brought back" back={f.back} setBack={(v) => set('back', v)} settle={settle} />
             <div style={{ alignSelf: 'center' }}><Check checked={f.signed} onChange={(v) => set('signed', v)}>Signed challan received</Check></div>
           </div>
           <div>
             {mayPay ? <div className="section-label">Money collected on delivery (leave the amount empty if none)</div>
               : <p className="muted" style={{ fontSize: 13 }}>Money is recorded by the owner or a colleague allowed to record payments.</p>}
-            {mayPay && (!receivers ? <Loading /> : <PaymentFields value={pay} onChange={setPay} receivers={receivers} max={settle.due}
-              hint={trip?.cash_to_collect ? `Driver was to collect ${rupees(trip.cash_to_collect)}` : undefined} />)}
+            {mayPay && (!receivers ? <Loading /> : <PaymentFields value={pay} onChange={setPay} receivers={receivers} max={most}
+              hint={[trip?.cash_to_collect ? `Driver was to collect ${rupees(trip.cash_to_collect)}` : '', splitHint(settle.due, most)].filter(Boolean).join(' · ') || undefined} />)}
           </div>
         </>}
         {outcome === 'failed' && (
@@ -473,19 +487,17 @@ export function CollectModal({ order, onDone, onClose }) {
   const receivers = useReceivers()
   const due = dueOf(order)
   const account = useCustomerCans(order.customer?.id ?? order.customer)
-  const [f, setF] = useState({ received_by: order.customer?.contact_person || order.contact_person || '', at: localDateTime(), back: order.cans_returned || 0,
-    allowPrevious: true })
+  const [f, setF] = useState({ received_by: order.customer?.contact_person || order.contact_person || '', at: localDateTime(), back: order.cans_returned || 0 })
   const [pay, setPay] = useState({ amount: due ? due.toFixed(2) : '', mode: 'cash', received_by: `user:${user.id}`, reference: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const settle = useSettlement(order, account, f.back)
-  const tooManyBack = settle.held !== null && !f.allowPrevious && f.back > settle.held
+  const settle = useSettlement(order, f.back)
+  const most = mostFor(order, account || null, settle.due)
   const submit = async () => {
     setBusy(true)
     setError(null)
-    const previousCans = settle.held !== null && f.allowPrevious ? Math.max(0, f.back - settle.held) : 0
     try {
-      const updated = await post(`/orders/${order.id}/collect/`, { received_by: f.received_by, cans_returned: f.back, previous_cans: previousCans,
+      const updated = await post(`/orders/${order.id}/collect/`, { received_by: f.received_by, cans_returned: f.back,
         payment: mayPay && num(pay.amount) > 0 ? pay : null, collected_at: new Date(f.at).toISOString() })
       toast(`${updated.number} collected by ${f.received_by}.`)
       onDone(updated)
@@ -498,8 +510,8 @@ export function CollectModal({ order, onDone, onClose }) {
     <Modal title="Customer pickup" sub={`${order.number}${due ? ` · ${rupees(due)} to collect` : ' · fully paid'}`} size="wide" onClose={onClose} busy={busy} footer={<>
       <Button onClick={onClose} disabled={busy}>Cancel</Button>
       <Button kind="success" icon="hand" busy={busy} onClick={submit}
-        disabled={!f.received_by.trim() || account === null || tooManyBack
-          || (mayPay && (!!overLimit(pay.amount, settle.due) || (num(pay.amount) > 0 && !pay.received_by)))}>
+        disabled={!f.received_by.trim() || account === null
+          || (mayPay && (!!overLimit(pay.amount, most) || (num(pay.amount) > 0 && !pay.received_by)))}>
         Mark collected
       </Button>
     </>}>
@@ -508,15 +520,110 @@ export function CollectModal({ order, onDone, onClose }) {
         <div className="form-grid">
           <Input label="Collected by" required value={f.received_by} onChange={(e) => setF((x) => ({ ...x, received_by: e.target.value }))} />
           <Input label="Collected at" type="datetime-local" value={f.at} max={localDateTime()} onChange={(e) => setF((x) => ({ ...x, at: e.target.value }))} />
-          <EmptiesField order={order} label="Empty cans brought back" back={f.back} setBack={(v) => setF((x) => ({ ...x, back: v }))}
-            allowPrevious={f.allowPrevious} setAllowPrevious={(v) => setF((x) => ({ ...x, allowPrevious: v }))} settle={settle} />
+          <EmptiesField order={order} label="Empty cans brought back" back={f.back} setBack={(v) => setF((x) => ({ ...x, back: v }))} settle={settle} />
         </div>
         {mayPay && (
           <div>
             <div className="section-label">Money taken now (leave the amount empty if paid later)</div>
-            {!receivers ? <Loading /> : <PaymentFields value={pay} onChange={setPay} receivers={receivers} max={settle.due} />}
+            {!receivers ? <Loading /> : <PaymentFields value={pay} onChange={setPay} receivers={receivers} max={most} hint={splitHint(settle.due, most)} />}
           </div>
         )}
+        <ErrorNote error={error} />
+      </div>
+    </Modal>
+  )
+}
+
+/** How `amount` (₹) splits over bills, oldest first, as the server splits it: each bill with `piece` (what it gets) and
+ *  `after` (what it still owes then). */
+function splitOverBills(bills, amount) {
+  let left = cents(amount)
+  return bills.map((b) => {
+    const balance = cents(num(b.balance))
+    const piece = Math.max(0, Math.min(left, balance))
+    left -= piece
+    return { ...b, piece: piece / 100, after: (balance - piece) / 100 }
+  })
+}
+
+/** Money a customer pays against their dues, not for one order (the customer page's "Receive payment"): it clears their
+ *  oldest unpaid bills first, and the window shows which ones before saving. Part payments are fine; never more than
+ *  they owe in all. `dues` = GET /customers/<id>/bills/ ({ due, paid_extra, bills: [{ order, number, invoice_number,
+ *  date, balance }] }, oldest first). */
+export function ReceivePaymentModal({ customer, dues, onDone, onClose }) {
+  const toast = useToast()
+  const { user } = useAuth()
+  const receivers = useReceivers()
+  const due = Math.max(0, num(dues.due))
+  const [pay, setPay] = useState({ amount: due ? due.toFixed(2) : '', mode: 'cash', received_by: `user:${user.id}`, reference: '' })
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const typed = num(pay.amount)
+  const tooMuch = overLimit(pay.amount, due)
+  const plan = splitOverBills(dues.bills, typed)
+  const billsTotal = dues.bills.reduce((t, b) => t + num(b.balance), 0)
+  const credit = Math.round((billsTotal - due) * 100) / 100
+  const submit = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const saved = await post('/payments/', { customer: customer.id, amount: pay.amount, mode: pay.mode, received_by: pay.received_by,
+        reference: pay.reference, note })
+      const bills = (saved.cleared || []).map((c) => c.order_number).join(', ')
+      toast(`${rupees(pay.amount)} received from ${customer.name}${bills ? ` · went to ${bills}` : ''}.`)
+      onDone()
+    } catch (e) {
+      setError(e)
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={`Receive payment — ${customer.name}`} sub={`Owes ${rupees(due)} in all · the money clears the oldest bills first`}
+      size="wide" onClose={onClose} busy={busy} footer={<>
+        <Button onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button kind="success" icon="check" busy={busy} disabled={!(typed > 0) || !!tooMuch || !pay.received_by} onClick={submit}>
+          Save payment
+        </Button>
+      </>}>
+      <div className="stack" style={{ gap: 18 }}>
+        <div className="row wrap" style={{ gap: 6 }}>
+          <button type="button" className="chip" onClick={() => setPay((x) => ({ ...x, amount: due.toFixed(2) }))}>All dues {rupees(due)}</button>
+        </div>
+        {!receivers ? <Loading /> : (
+          <div className="form-grid">
+            <Money label="Amount received" value={pay.amount} onChange={(v) => setPay((x) => ({ ...x, amount: v }))}
+              hint="Type less for a part payment" error={tooMuch} />
+            <Field label="Paid by">
+              <Segmented ariaLabel="Paid by" value={pay.mode} onChange={(v) => setPay((x) => ({ ...x, mode: v }))} options={MODES} />
+            </Field>
+            <Select label="Who received the money" value={pay.received_by} onChange={(e) => setPay((x) => ({ ...x, received_by: e.target.value }))}
+              options={receivers} hint={pay.mode === 'upi' ? 'Whose GPay / UPI did the money go into?' : 'Who has the cash now?'} />
+            {pay.mode !== 'cash'
+              ? <Input label={pay.mode === 'cheque' ? 'Cheque number' : 'UPI / transaction reference (optional)'} value={pay.reference} maxLength={60}
+                onChange={(e) => setPay((x) => ({ ...x, reference: e.target.value }))} />
+              : <Input label="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}
+          </div>
+        )}
+        <div>
+          <div className="section-label">Where the money goes</div>
+          <div className="amount-box" role="table" aria-label="Bills this payment clears">
+            {plan.map((b) => (
+              <div key={b.order} className="amount-row" role="row">
+                <span>{b.invoice_number || b.number}<small>{b.invoice_number ? `order ${b.number} · ` : ''}owes {rupees(b.balance)}</small></span>
+                <b style={{ color: b.piece > 0 ? (b.after > 0 ? 'var(--primary)' : 'var(--green)') : 'var(--muted)' }}>
+                  {b.piece <= 0 ? 'not touched' : b.after > 0 ? `${rupees(b.piece)} · ${rupees(b.after)} left` : `${rupees(b.piece)} · fully paid`}
+                </b>
+              </div>
+            ))}
+          </div>
+          {credit > 0 && (
+            <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
+              The bills add up to {rupees(billsTotal)}, but {customer.name} has {rupees(credit)} in credit (paid extra or cans given back),
+              so they owe {rupees(due)}.
+            </p>
+          )}
+        </div>
         <ErrorNote error={error} />
       </div>
     </Modal>

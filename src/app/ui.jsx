@@ -279,13 +279,13 @@ export function BalanceNote({ account, name = 'This customer', style }) {
   let why = null
   if (some(due)) {
     head = <>{name} owes <b>{rupees(due)}</b> in total</>
-    if (some(extra)) why = <>unpaid bills {rupees(unpaid)} less {rupees(extra)} paid extra</>
+    if (some(extra)) why = <>unpaid bills {rupees(unpaid)} less {rupees(extra)} credit (paid extra or cans given back)</>
   } else if (some(-due)) {
-    head = <>{name} owes nothing and has <b>{rupees(-due)}</b> paid extra (credit)</>
-    if (some(unpaid)) why = <>{rupees(extra)} paid extra less unpaid bills {rupees(unpaid)}</>
+    head = <>{name} owes nothing and has <b>{rupees(-due)}</b> in credit (paid extra or cans given back)</>
+    if (some(unpaid)) why = <>{rupees(extra)} credit less unpaid bills {rupees(unpaid)}</>
   } else {
     head = <>{name} owes nothing</>
-    if (some(unpaid)) why = <>unpaid bills {rupees(unpaid)} are covered by money paid extra</>
+    if (some(unpaid)) why = <>unpaid bills {rupees(unpaid)} are covered by their credit</>
   }
   return (
     <div className={`can-note${some(due) ? ' due' : ''}`} style={style}>
