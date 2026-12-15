@@ -12,6 +12,7 @@ export function buildMenu(isOwner, counts = {}, can = () => true, has = () => tr
   const setup = [
     can('masters.view_product') && { label: 'Products & rates', path: '/products', icon: 'products' },
     can('masters.view_driver') && { label: 'Drivers & vehicles', path: '/fleet', icon: 'driver' },
+    can('masters.view_employee') && { label: 'Employees', path: '/employees', icon: 'user' },
     isOwner && { label: 'Settings & users', path: '/settings', icon: 'settings' },
   ].filter(Boolean)
   return [

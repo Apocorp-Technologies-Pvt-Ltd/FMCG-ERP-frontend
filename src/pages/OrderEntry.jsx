@@ -10,6 +10,7 @@ import Icon from '../app/icons'
 import { usePrinter } from '../app/printing'
 import { BalanceNote, Button, Card, Check, Counter, ErrorNote, Field, Input, Loading, Modal, PageHead, Segmented, Select, useToast } from '../app/ui'
 import CustomerPicker from '../components/CustomerPicker'
+import { SplitPaymentFields, blankLine, filledLines, linesTotal, useReceivers } from '../components/OrderActions'
 import { get, patch, post } from '../lib/api'
 import { amountInWords, computeTotals } from '../lib/calc'
 import { CAN_LITRES, cansFor, inCans, orderDeposit, packsText } from '../lib/cans'
@@ -112,9 +113,10 @@ export default function OrderEntry() {
   const navigate = useNavigate()
   const toast = useToast()
   const printer = usePrinter()
-  const { company, can } = useAuth()
+  const { company, can, user } = useAuth()
   const fixedRates = !can('sales.change_rate')   // without this permission only the usual rate is used
   const mayBill = can('sales.add_invoice') && can('sales.print_invoice')
+  const mayPay = !editing && can('ledger.add_payment')   // record a payment taken when a new order is written
   const mayDiscount = !!company?.show_discount && can('sales.give_discount')
   const gst = !!company?.gst_enabled
   const perCan = num(company?.can_deposit)
@@ -127,7 +129,8 @@ export default function OrderEntry() {
     po_number: '', order_date: isoToday() })
   const [back, setBack] = useState(0)
   const [backTouched, setBackTouched] = useState(false)
-  const [allowPrevious, setAllowPrevious] = useState(false)
+  // default ON: most customers bring back previous untracked cans with an order (owner's request, 15 Dec 2026)
+  const [allowPrevious, setAllowPrevious] = useState(true)
   const [outTyped, setOutTyped] = useState(null)   // full cans typed with − / + (null = what the items need)
   const outChecked = useRef(!editing)             // a saved order: was its number of full cans typed by hand?
   const [account, setAccount] = useState(null)   // the customer's cans + deposit, from the server (this order left out)
@@ -142,6 +145,8 @@ export default function OrderEntry() {
   const [loadError, setLoadError] = useState(null)
   const [dirty, setDirty] = useState(false)
   const [approveCredit, setApproveCredit] = useState(false)   // over the credit limit: approve while saving
+  const receivers = useReceivers()
+  const [payLines, setPayLines] = useState([blankLine(`user:${user.id}`)])   // money taken now (optional), split if needed
   const keepRates = useRef(editing)      // when opening a saved order, keep its rates as they were
   const filterRef = useRef(null)
 
@@ -166,7 +171,7 @@ export default function OrderEntry() {
         order_date: o.order_date })
       setBack(o.cans_returned)
       setBackTouched(true)
-      setAllowPrevious((o.previous_cans || 0) > 0)
+      setAllowPrevious(true)
     }).catch(setLoadError)
   }, [editing, id])
 
@@ -209,7 +214,7 @@ export default function OrderEntry() {
     const def = c?.addresses?.find((a) => a.is_default && a.is_active) || c?.addresses?.find((a) => a.is_active)
     setAddressId(def ? String(def.id) : '')
     setBackTouched(false)
-    setAllowPrevious(false)
+    setAllowPrevious(true)
     touch()
     if (c) setTimeout(() => filterRef.current?.focus({ preventScroll: true }), 50)
   }
@@ -297,7 +302,9 @@ export default function OrderEntry() {
           : notWhole ? `${notWhole.name}: enter whole litres (packs are 10, 5 and 1 litre).`
             : lines.some((l) => num(l.discountPct) > 100) ? 'A line discount cannot be more than 100 %.'
             : num(details.freight) > 1000000 ? 'That freight amount is too large.'
-              : canProblem || (totals.discountTooBig ? 'The discount is more than the sub-total.' : null)
+              : canProblem || (totals.discountTooBig ? 'The discount is more than the sub-total.'
+                : (mayPay && Math.round(linesTotal(payLines) * 100) > Math.round(toCollect * 100))
+                  ? 'The payment entered is more than the amount to collect. Lower it.' : null)
 
   const save = async (andPrint) => {
     if (loadingCustomer) { setError({ message: `Loading ${(picking || customer).name}’s details — one moment, then save.` }); return }
@@ -319,6 +326,10 @@ export default function OrderEntry() {
       body.freight = details.freight || '0'
     }
     if (can('sales.backdate_salesorder') && details.order_date !== (order?.order_date ?? isoToday())) body.order_date = details.order_date
+    if (mayPay) {
+      const payments = filledLines(payLines)
+      if (payments.length) body.payments = payments
+    }
     if (andPrint) body.issue_invoice = true
     if (overLimit && mayApprove && approveCredit) body.approve_credit = true
     try {
@@ -428,6 +439,14 @@ export default function OrderEntry() {
               )}
             </Card>
           )}
+          {mayPay && customer && (
+            <Card title="Record payment (optional)"
+              sub="If the customer pays now — part cash, part online, or into a staff member’s account.">
+              {!receivers ? <Loading /> : (
+                <SplitPaymentFields lines={payLines} setLines={setPayLines} receivers={receivers} due={toCollect} />
+              )}
+            </Card>
+          )}
         </div>
 
         <div className="order-side stack" style={{ gap: 16 }}>
@@ -464,6 +483,8 @@ export default function OrderEntry() {
                           </div>
                           <span className="muted">{l.unit}</span>
                           {canLine && <>
+                            <button type="button" className="chip" disabled={num(l.quantity) <= 0} onClick={() => step(l, -5)}>−5 L</button>
+                            <button type="button" className="chip" disabled={num(l.quantity) <= 0} onClick={() => step(l, -10)}>−10 L</button>
                             <button type="button" className="chip" onClick={() => step(l, 5)}>+5 L</button>
                             <button type="button" className="chip" onClick={() => step(l, 10)}>+10 L</button>
                           </>}

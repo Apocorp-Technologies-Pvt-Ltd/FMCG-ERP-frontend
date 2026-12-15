@@ -83,7 +83,7 @@ function EmptiesField({ order, label, back, setBack, allowPrevious, setAllowPrev
 }
 
 let receiversCache = null
-function useReceivers() {
+export function useReceivers() {
   const [list, setList] = useState(receiversCache)
   useEffect(() => {
     if (receiversCache) return
@@ -115,8 +115,8 @@ export function PaymentFields({ value, onChange, receivers, amountLabel = 'Amoun
       <Field label="Paid by">
         <Segmented ariaLabel="Paid by" value={value.mode} onChange={(v) => set('mode', v)} options={MODES} />
       </Field>
-      <Select label="Who received the money" value={value.received_by} onChange={(e) => set('received_by', e.target.value)}
-        options={receivers || []} hint={value.mode === 'upi' ? 'Whose GPay / UPI did the money go into?' : 'Who has the cash now?'} />
+      <Select label="Received by / sent to" value={value.received_by} onChange={(e) => set('received_by', e.target.value)}
+        options={receivers || []} hint={value.mode === 'cash' ? 'Who has the cash now?' : 'Whose account / GPay did the money go into?'} />
       {value.mode !== 'cash'
         ? <Input label={value.mode === 'cheque' ? 'Cheque number' : 'UPI / transaction reference (optional)'} value={value.reference} maxLength={60}
           onChange={(e) => set('reference', e.target.value)} />
@@ -125,16 +125,85 @@ export function PaymentFields({ value, onChange, receivers, amountLabel = 'Amoun
   )
 }
 
-/** Record money received against an order — part or full, never more than what is still due. Sits on the order page
- *  inside "Amount detail" (printing an invoice does not mean it is paid). */
+/** One blank split-payment line. The money can be in cash, online, or sent to a staff member's account (the receiver
+ *  dropdown lists the owner, counter staff, drivers and staff members). */
+export const blankLine = (received_by) => ({ amount: '', mode: 'cash', received_by, reference: '', note: '' })
+export const linesTotal = (lines) => lines.reduce((s, l) => s + num(l.amount), 0)
+/** Payment lines ready to send: only the ones with an amount, trimmed to what the server takes. */
+export const filledLines = (lines) => lines.filter((l) => num(l.amount) > 0)
+  .map((l) => ({ amount: l.amount, mode: l.mode, received_by: l.received_by, reference: l.mode === 'cash' ? '' : l.reference,
+    note: l.mode === 'cash' ? l.note : '' }))
+/** Whether the lines can be saved against a balance of `max`: at least one amount, every amount has a receiver, and the
+ *  total is not more than what is due. */
+export const linesReady = (lines, max) => {
+  const filled = filledLines(lines)
+  return filled.length > 0 && filled.every((l) => l.received_by) && cents(linesTotal(lines)) <= cents(max)
+}
+
+/** The money-received lines: amount + how it was paid + who got it (cash now, online, or into a staff member's
+ *  account), one or more, so a customer who pays part in cash and part online is recorded as each. `max` = what is
+ *  still due; more than that shows an error and the caller blocks saving. */
+export function SplitPaymentFields({ lines, setLines, receivers, due, firstRef }) {
+  const setLine = (i, changes) => setLines(lines.map((l, j) => (j === i ? { ...l, ...changes } : l)))
+  const addLine = () => setLines([...lines, blankLine(lines[lines.length - 1]?.received_by || (receivers?.[0]?.value ?? ''))])
+  const removeLine = (i) => setLines(lines.filter((_, j) => j !== i))
+  const total = linesTotal(lines)
+  const over = cents(total) > cents(due)
+  const many = lines.length > 1
+  return (
+    <div className="stack" style={{ gap: 14 }}>
+      {lines.map((l, i) => (
+        <div key={i} className={many ? 'pay-line' : ''} style={many ? { borderTop: i ? '1px solid var(--line)' : undefined, paddingTop: i ? 12 : 0 } : undefined}>
+          {many && (
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+              <span className="section-label" style={{ margin: 0 }}>Payment {i + 1}</span>
+              <button type="button" className="link" onClick={() => removeLine(i)}>Remove</button>
+            </div>
+          )}
+          <div className="form-grid">
+            <Field label={many ? 'Amount' : 'Amount received'} required hint={!many ? `Balance ${rupees(due)} · at most this` : undefined}
+              error={i === 0 && over ? overLimit(total, due) : null}>
+              <div className="input-prefix"><span>₹</span>
+                <input ref={i === 0 ? firstRef : undefined} className="input" inputMode="decimal" value={l.amount} placeholder="0"
+                  aria-label={`Amount ${i + 1}`} onChange={(e) => setLine(i, { amount: decimalInput(e.target.value, 2) })}
+                  onFocus={(e) => e.target.select()} />
+              </div>
+            </Field>
+            <Field label="Paid by">
+              <Segmented ariaLabel="Paid by" value={l.mode} onChange={(v) => setLine(i, { mode: v })} options={MODES} />
+            </Field>
+            <Select label="Received by / sent to" value={l.received_by} onChange={(e) => setLine(i, { received_by: e.target.value })}
+              options={receivers || []} hint={l.mode === 'cash' ? 'Who has the cash now?' : 'Whose account / GPay did the money go into?'} />
+            {l.mode !== 'cash'
+              ? <Input label={l.mode === 'cheque' ? 'Cheque number' : 'UPI / transaction reference (optional)'} value={l.reference} maxLength={60}
+                onChange={(e) => setLine(i, { reference: e.target.value })} />
+              : <Input label="Note (optional)" value={l.note} maxLength={200} onChange={(e) => setLine(i, { note: e.target.value })} />}
+          </div>
+        </div>
+      ))}
+      <div className="row wrap" style={{ gap: 12 }}>
+        <Button type="button" size="sm" kind="ghost" icon="plus" onClick={addLine}>Add another payment</Button>
+        {total > 0 && (
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            {many && <>Total {rupees(total)} · </>}
+            {over ? `That is more than the ${rupees(due)} due.`
+              : cents(total) === cents(due) ? 'This fully pays the balance.' : `${rupees(due - total)} will still be due.`}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Record money received against an order — part or full, never more than what is still due, split across cash /
+ *  online / a staff member's account if needed. Sits on the order page inside "Amount detail" (printing an invoice
+ *  does not mean it is paid). */
 export function PaymentForm({ order, onDone, amountRef }) {
   const toast = useToast()
   const { user } = useAuth()
   const receivers = useReceivers()
   const due = dueOf(order)
-  const blank = { amount: '', mode: 'cash', received_by: `user:${user.id}`, reference: '' }
-  const [pay, setPay] = useState(blank)
-  const [note, setNote] = useState('')
+  const [lines, setLines] = useState([blankLine(`user:${user.id}`)])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const submit = async (e) => {
@@ -142,10 +211,10 @@ export function PaymentForm({ order, onDone, amountRef }) {
     setBusy(true)
     setError(null)
     try {
-      await post('/payments/', { order: order.id, amount: pay.amount, mode: pay.mode, received_by: pay.received_by, reference: pay.reference, note })
-      toast(`Payment of ${rupees(pay.amount)} recorded.`)
-      setPay(blank)
-      setNote('')
+      const payments = filledLines(lines)
+      await post('/payments/', { order: order.id, payments })
+      toast(`Payment of ${rupees(linesTotal(lines))} recorded.`)
+      setLines([blankLine(`user:${user.id}`)])
       onDone()
     } catch (err) {
       setError(err)
@@ -154,42 +223,21 @@ export function PaymentForm({ order, onDone, amountRef }) {
     }
   }
   if (!receivers) return <Loading />
-  const ready = num(pay.amount) > 0 && pay.received_by && !overLimit(pay.amount, due)
+  const setAmount = (amount) => setLines([{ ...blankLine(`user:${user.id}`), ...lines[0], amount }])
   return (
     <form className="stack" style={{ gap: 14 }} onSubmit={submit} aria-label="Record payment">
       <div className="row wrap" style={{ gap: 6 }}>
-        <button type="button" className="chip" onClick={() => setPay((x) => ({ ...x, amount: due.toFixed(2) }))}>Full balance {rupees(due)}</button>
+        <button type="button" className="chip" onClick={() => setAmount(due.toFixed(2))}>Full balance {rupees(due)}</button>
         {num(order.deposit) > 0 && num(order.deposit) < due && (
-          <button type="button" className="chip" onClick={() => setPay((x) => ({ ...x, amount: num(order.deposit).toFixed(2) }))}>
+          <button type="button" className="chip" onClick={() => setAmount(num(order.deposit).toFixed(2))}>
             Can deposit only {rupees(order.deposit)}
           </button>
         )}
       </div>
-      <div className="form-grid">
-        <Field label="Amount received" required hint={`Balance ${rupees(due)} · at most this`} error={overLimit(pay.amount, due)}>
-          <div className="input-prefix"><span>₹</span>
-            <input ref={amountRef} className="input" inputMode="decimal" value={pay.amount} placeholder="0" aria-label="Amount received"
-              onChange={(e) => setPay((x) => ({ ...x, amount: decimalInput(e.target.value, 2) }))} onFocus={(e) => e.target.select()} />
-          </div>
-        </Field>
-        <Field label="Paid by">
-          <Segmented ariaLabel="Paid by" value={pay.mode} onChange={(v) => setPay((x) => ({ ...x, mode: v }))} options={MODES} />
-        </Field>
-        <Select label="Who received the money" value={pay.received_by} onChange={(e) => setPay((x) => ({ ...x, received_by: e.target.value }))}
-          options={receivers} hint={pay.mode === 'upi' ? 'Whose GPay / UPI did the money go into?' : 'Who has the cash now?'} />
-        {pay.mode !== 'cash'
-          ? <Input label={pay.mode === 'cheque' ? 'Cheque number' : 'UPI / transaction reference (optional)'} value={pay.reference} maxLength={60}
-            onChange={(e) => setPay((x) => ({ ...x, reference: e.target.value }))} />
-          : <Input label="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}
-      </div>
+      <SplitPaymentFields lines={lines} setLines={setLines} receivers={receivers} due={due} firstRef={amountRef} />
       <ErrorNote error={error} />
       <div className="row" style={{ gap: 10 }}>
-        <Button type="submit" kind="success" icon="check" busy={busy} disabled={!ready || busy}>Save payment</Button>
-        {num(pay.amount) > 0 && !overLimit(pay.amount, due) && (
-          <span className="muted" style={{ fontSize: 12.5 }}>
-            {cents(num(pay.amount)) === cents(due) ? 'Order will be fully paid.' : `${rupees(due - num(pay.amount))} will still be due.`}
-          </span>
-        )}
+        <Button type="submit" kind="success" icon="check" busy={busy} disabled={!linesReady(lines, due) || busy}>Save payment</Button>
       </div>
     </form>
   )
@@ -338,7 +386,7 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
   const account = useCustomerCans(order.customer?.id ?? order.customer)
   const [outcome, setOutcome] = useState(null)
   const [f, setF] = useState({ received_by: trip?.drop?.receiver_name || '', at: localDateTime(), signed: true, back: order.cans_returned || 0,
-    allowPrevious: (order.previous_cans || 0) > 0, reason: '', note: '' })
+    allowPrevious: true, reason: '', note: '' })
   const [pay, setPay] = useState({ amount: trip?.cash_to_collect ? num(trip.cash_to_collect).toFixed(2) : '', mode: 'cash',
     received_by: trip?.driver ? `driver:${trip.driver}` : '', reference: '' })
   const [busy, setBusy] = useState(false)
@@ -426,7 +474,7 @@ export function CollectModal({ order, onDone, onClose }) {
   const due = dueOf(order)
   const account = useCustomerCans(order.customer?.id ?? order.customer)
   const [f, setF] = useState({ received_by: order.customer?.contact_person || order.contact_person || '', at: localDateTime(), back: order.cans_returned || 0,
-    allowPrevious: (order.previous_cans || 0) > 0 })
+    allowPrevious: true })
   const [pay, setPay] = useState({ amount: due ? due.toFixed(2) : '', mode: 'cash', received_by: `user:${user.id}`, reference: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)

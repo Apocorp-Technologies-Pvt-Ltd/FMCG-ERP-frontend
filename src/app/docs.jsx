@@ -82,8 +82,9 @@ function InvoiceHead({ seller, print, title, copy, stamps = [], tax }) {
 }
 
 export function InvoiceDoc({ data }) {
-  const { invoice: inv, print, cans } = data
+  const { invoice: inv, print, cans, account } = data
   const deposit = Number(cans?.deposit || 0)
+  const prevBalance = Number(account?.previous_balance || 0)
   const showCans = cans && (cans.out || cans.returned || deposit)
   const tax = inv.kind === 'tax'
   const stamps = [print.reprint && 'REPRINT', inv.status === 'cancelled' && 'CANCELLED'].filter(Boolean)
@@ -161,6 +162,10 @@ export function InvoiceDoc({ data }) {
               {deposit !== 0 && <>
                 <span>{deposit > 0 ? 'Can deposit (refundable)' : 'Can deposit given back'}</span><span>{deposit > 0 ? '+' : '−'} {amount(Math.abs(deposit))}</span>
                 <span><b>Amount to pay</b></span><span><b>{rupees(Number(inv.total) + deposit)}</b></span>
+              </>}
+              {prevBalance > 0.005 && <>
+                <span>Previous balance</span><span>+ {amount(prevBalance)}</span>
+                <span className="grand">Total outstanding</span><span className="grand">{rupees(account.current_due)}</span>
               </>}
             </div>
           </div>

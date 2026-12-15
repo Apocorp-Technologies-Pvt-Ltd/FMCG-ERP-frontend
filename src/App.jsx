@@ -20,6 +20,7 @@ const Payments = lazy(() => import('./pages/Payments'))
 const Expenses = lazy(() => import('./pages/Expenses'))
 const Products = lazy(() => import('./pages/Products'))
 const Fleet = lazy(() => import('./pages/Fleet'))
+const Employees = lazy(() => import('./pages/Employees'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Settings = lazy(() => import('./pages/Settings'))
 
@@ -90,6 +91,7 @@ const router = createBrowserRouter([
       need(REPORT_PERMS, 'see reports', [{ path: '/reports', element: page(Reports) }], 'reports'),
       need(['masters.view_product'], 'see the products page', [{ path: '/products', element: page(Products) }]),
       need(['masters.view_driver'], 'see drivers and vehicles', [{ path: '/fleet', element: page(Fleet) }]),
+      need(['masters.view_employee'], 'see employees', [{ path: '/employees', element: page(Employees) }]),
       {
         element: <OwnerOnly />,
         children: [
