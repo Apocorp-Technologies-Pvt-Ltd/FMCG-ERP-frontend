@@ -37,6 +37,20 @@ function cell(value, type) {
   return String(value)
 }
 
+/** A line under the Total row (e.g. the day's expenses on Daily sales): the label across the columns before the one
+ *  its value sits in, the value in that column, blank cells after it. */
+function FooterRow({ row, columns }) {
+  const at = Math.max(1, columns.findIndex((c) => c.key === row.key))
+  return (
+    <tr>
+      <td colSpan={at}>{row.label}</td>
+      {columns.slice(at).map((c) => (
+        <td key={c.key} className={NUMERIC.includes(c.type) ? 'num' : ''}>{c.key === row.key ? cell(row.value, row.type) : ''}</td>
+      ))}
+    </tr>
+  )
+}
+
 export default function Reports() {
   const toast = useToast()
   const { can, company } = useAuth()
@@ -129,11 +143,12 @@ export default function Reports() {
         <DataTable loading={report.loading} rows={r?.rows} empty="Nothing to show for this period."
           onRow={tapHint ? (row) => navigate(`/customers/${row.id}`) : undefined}
           columns={(r?.columns || []).map((c) => ({ key: c.key, label: c.label, num: NUMERIC.includes(c.type), render: (row) => cell(row[c.key], c.type) }))}
-          footer={r && Object.keys(r.totals || {}).length > 0 && (
+          footer={r && Object.keys(r.totals || {}).length > 0 && (<>
             <tr>{r.columns.map((c, i) => (
               <td key={c.key} className={NUMERIC.includes(c.type) ? 'num' : ''}>{i === 0 ? 'Total' : c.key in r.totals ? cell(r.totals[c.key], c.type) : ''}</td>
             ))}</tr>
-          )} />
+            {(r.footer_rows || []).map((f) => <FooterRow key={f.label} row={f} columns={r.columns} />)}
+          </>)} />
       </Card>
     </div>
   )

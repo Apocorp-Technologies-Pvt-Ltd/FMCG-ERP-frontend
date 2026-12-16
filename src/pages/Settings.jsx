@@ -370,7 +370,7 @@ export default function Settings() {
                 <Segmented value={f.paper_size} onChange={(v) => set('paper_size', v)} options={[{ value: 'A5', label: 'A5 (half page)' }, { value: 'A4', label: 'A4' }]} /></div>
               <div><div className="section-label">Copies of each plain invoice</div>
                 <Segmented value={f.invoice_copies} onChange={(v) => set('invoice_copies', v)} options={[1, 2, 3].map((n) => ({ value: n, label: String(n) }))} />
-                <div className="field-hint">GST tax invoices always print 3: Original, Duplicate, Triplicate.</div></div>
+                <div className="field-hint">GST tax invoices always print 2: Original for Recipient, Duplicate for Supplier.</div></div>
               <div><div className="section-label">Colour of the printed documents</div>
                 <div className="row wrap" style={{ gap: 8 }}>
                   {DOC_COLORS.map(([value, label]) => (

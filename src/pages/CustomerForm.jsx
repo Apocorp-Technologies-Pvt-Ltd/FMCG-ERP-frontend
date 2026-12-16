@@ -247,7 +247,7 @@ export default function CustomerForm() {
   useEffect(() => {
     if (isNew) {
       setF({ name: '', contact_person: '', mobile: '', alt_mobile: '', email: '', credit_limit: '', billing_address: '', gstin: '', state_code: '',
-        fssai_no: '', fssai_expiry: '', is_active: true,
+        fssai_no: '', fssai_expiry: '', show_balance_on_invoice: true, is_active: true,
         addresses: [{ ...blankAddress(), is_default: true }], sameAsBilling: true })
       return
     }
@@ -275,7 +275,7 @@ export default function CustomerForm() {
     }))
     const body = { name: f.name, contact_person: f.contact_person, mobile: f.mobile, alt_mobile: f.alt_mobile, email: (f.email || '').trim(),
       billing_address: f.billing_address, gstin: f.gstin, state_code: f.state_code, fssai_no: f.fssai_no || '',
-      fssai_expiry: f.fssai_expiry || null, addresses }
+      fssai_expiry: f.fssai_expiry || null, show_balance_on_invoice: f.show_balance_on_invoice, addresses }
     if (!isNew && can('masters.switch_customer')) body.is_active = f.is_active
     if (mayLimit) body.credit_limit = f.credit_limit === '' || f.credit_limit === null || f.credit_limit === undefined ? null : f.credit_limit
     try {
@@ -332,6 +332,9 @@ export default function CustomerForm() {
                 onChange={(e) => setF((x) => ({ ...x, fssai_no: digits(e.target.value, 14) }))} hint="Optional. Printed on the invoice." />
               <Input label="FSSAI licence valid until" type="date" value={f.fssai_expiry || ''} error={err('fssai_expiry')}
                 onChange={set('fssai_expiry')} hint={f.fssai_expiry && f.fssai_expiry < isoToday() ? 'This date has passed.' : 'Optional.'} />
+              <div className="span-2"><Switch checked={f.show_balance_on_invoice} onChange={(v) => setF((x) => ({ ...x, show_balance_on_invoice: v }))}
+                label={f.show_balance_on_invoice ? 'Invoices show their previous balance and total outstanding'
+                  : 'Previous balance hidden on their invoices'} /></div>
               {!isNew && can('masters.switch_customer') && (
                 <div className="span-2"><Switch checked={f.is_active} onChange={(v) => setF((x) => ({ ...x, is_active: v }))}
                   label={f.is_active ? 'Active — can get new orders' : 'Switched off — hidden on new orders'} /></div>
