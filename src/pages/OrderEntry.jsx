@@ -214,9 +214,6 @@ export default function OrderEntry() {
   const cansOut = counted ? order.cans_out : outTyped ?? autoOut
   const perFlavour = canLines.map((l) => `${l.name} ${plural(cansFor(l.quantity), 'can')}`)
   // num(): a missing figure counts as 0, never NaN (e.g. an out-of-date server that does not send it)
-  // the usual swap fills in the empties (empties back for full cans out, as many as the system counted with them);
-  // the counter changes the number to what really came back
-  const usualBack = account ? Math.max(0, num(account.cans) - num(account.open_cans_in)) : 0
   const deposit = counted ? num(order.deposit) : orderDeposit(cansOut, back, perCan)
   const toCollect = num(shown.total) + deposit
 
@@ -237,11 +234,12 @@ export default function OrderEntry() {
     if (!order.cans_counted && order.cans_out !== autoOut) setOutTyped(order.cans_out)
   }, [order, products, autoOut])
 
-  // empties default to the usual swap (empties back for full cans out), until someone changes the number
+  // empties start at the same number as the full cans going out (one empty back for each full can), until someone
+  // changes the number with − / +
   useEffect(() => {
     if (backTouched || counted) return
-    setBack(Math.max(0, Math.min(usualBack, cansOut)))
-  }, [usualBack, cansOut, backTouched, counted])
+    setBack(Math.max(0, cansOut))
+  }, [cansOut, backTouched, counted])
 
   const add = useCallback((product) => {
     if (locked) return

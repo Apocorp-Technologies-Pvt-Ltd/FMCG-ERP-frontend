@@ -17,15 +17,17 @@ const INFO = {
   cans: { title: 'Cans with customers', text: 'Cans and deposit each customer holds', icon: 'can' },
   'pending-payments': { title: 'Pending payments', text: 'Every order with money still to come, oldest first', icon: 'wallet' },
   dues: { title: 'Customer dues', text: 'Who still owes money', icon: 'rupee' },
+  'previous-balance': { title: 'Customer previous balance', text: 'What each customer owed before the period, bills, payments and balance now', icon: 'customers' },
   'cancelled-invoices': { title: 'Cancelled invoices', text: 'Owner check: what was cancelled and why', icon: 'ban' },
   'invoice-register': { title: 'Invoice register', text: 'Every invoice of a period, live and cancelled', icon: 'invoice' },
   'challan-register': { title: 'Delivery challan register', text: 'Every delivery challan, its temperature and signed copy', icon: 'truck' },
   'pending-orders': { title: 'Pending orders', text: 'Not yet delivered or collected, oldest first', icon: 'clock' },
   'price-lists': { title: 'Customer price lists', text: 'Special rates next to the usual rate', icon: 'rupee' },
-  'expense-register': { title: 'Expense register', text: 'Every expense of a period and where the money came from', icon: 'receipt' },
-  'expenses-by-category': { title: 'Expenses by category', text: 'What the money went on, month by month', icon: 'receipt' },
+  'expense-register': { title: 'Expense register', text: 'Every expense of a period, where the money came from and what it went on', icon: 'receipt' },
 }
 const NUMERIC = ['money', 'qty', 'number']
+// reports whose rows open the customer's page (the rows carry the customer's `id`), and what that is for
+const OPENS_CUSTOMER = { dues: 'tap a customer to take their payment', 'previous-balance': 'tap a customer for their statement' }
 
 function cell(value, type) {
   if (value === null || value === undefined || value === '') return '—'
@@ -67,6 +69,7 @@ export default function Reports() {
     catch (e) { toast(e.message, 'error') } finally { setBusy(null) }
   }
   const r = report.data
+  const tapHint = can('masters.view_customer') ? OPENS_CUSTOMER[name] : ''
 
   return (
     <div>
@@ -120,11 +123,11 @@ export default function Reports() {
         )}
         <div style={{ padding: '16px 18px 4px' }}>
           <h2 className="card-title">{r ? r.title : INFO[name]?.title}</h2>
-          {r?.subtitle && <p className="card-sub">{r.subtitle}{name === 'dues' && can('masters.view_customer') ? ' · tap a customer to take their payment' : ''}</p>}
+          {r?.subtitle && <p className="card-sub">{r.subtitle}{tapHint ? ` · ${tapHint}` : ''}</p>}
         </div>
         {report.error && <div style={{ padding: 16 }}><ErrorNote error={report.error} onRetry={report.reload} /></div>}
         <DataTable loading={report.loading} rows={r?.rows} empty="Nothing to show for this period."
-          onRow={name === 'dues' && can('masters.view_customer') ? (row) => navigate(`/customers/${row.id}`) : undefined}
+          onRow={tapHint ? (row) => navigate(`/customers/${row.id}`) : undefined}
           columns={(r?.columns || []).map((c) => ({ key: c.key, label: c.label, num: NUMERIC.includes(c.type), render: (row) => cell(row[c.key], c.type) }))}
           footer={r && Object.keys(r.totals || {}).length > 0 && (
             <tr>{r.columns.map((c, i) => (
