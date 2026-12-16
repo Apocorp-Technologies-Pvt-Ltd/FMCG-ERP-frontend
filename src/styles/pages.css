@@ -398,13 +398,22 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 .tbl .th-sub { font-weight: 500; text-transform: none; letter-spacing: 0; opacity: .8; }
 .input.input-sm { min-height: 34px; padding: 5px 9px; font-size: 13px; }
 .results-table td { vertical-align: top; }
-.results-table .stop-paid { min-width: 175px; }
 .results-table .input-prefix { width: 100%; min-width: 155px; max-width: none; }
 .results-table .input-prefix .input { font-variant-numeric: tabular-nums; font-weight: 600; }
 .results-table .stop-pay-fields { display: flex; flex-direction: column; gap: 6px; }
 .results-table select.input-sm, .results-table input.input-sm { width: 100%; max-width: 220px; }
 .results-table .stop-result-row { display: flex; flex-direction: column; gap: 6px; }
 .results-table .stop-result-chips { flex-wrap: nowrap; }
+/* the money at one stop: Full balance / All dues, then one line per way it was paid (cash, UPI …) */
+.results-table .stop-paid { min-width: 210px; }
+.results-table .stop-pay { display: flex; flex-direction: column; gap: 8px; }
+.results-table .stop-pay-line + .stop-pay-line { border-top: 1px dashed var(--line); padding-top: 8px; }
+.results-table .stop-pay-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.results-table .stop-pay-head .link { text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+.results-table .stop-pay-who { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+.results-table .stop-pay-note { font-size: 12.5px; line-height: 1.35; color: #92400e; background: #fffbeb; border: 1px solid #fde68a;
+  border-radius: 8px; padding: 6px 9px; }
 .stop-lbl { display: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 5px; }
 .check.check-sm { min-height: 28px; font-size: 12.5px; gap: 7px; }
 .check.check-sm input { width: 16px; height: 16px; }
@@ -434,6 +443,8 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
   .results-table .stop-paid { grid-column: 3 / -1; min-width: 250px; }
   .results-table .stop-pay-fields { display: grid; grid-template-columns: minmax(140px, 1fr) 125px; gap: 8px; align-items: stretch; }
   .results-table .stop-pay-fields .input, .results-table .stop-pay-fields .select { min-height: var(--tap); font-size: 15px; }
+  .results-table .stop-pay-fields .stop-pay-wide { grid-column: 1 / -1; }
+  .results-table .stop-pay-fields select.input-sm, .results-table .stop-pay-fields input.input-sm { max-width: none; }
   .results-table .stop-balance { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; border-top: 1px solid var(--line); padding-top: 10px; text-align: left; }
   .results-table .stop-balance:empty { display: none; }
   .results-table .stop-balance .stop-lbl { margin-bottom: 0; }

@@ -9,6 +9,7 @@ import { useAuth } from '../app/auth'
 import Icon from '../app/icons'
 import { usePrinter } from '../app/printing'
 import { BannerButton, Button, Card, Check, Counter, ErrorNote, Loading, PageHead, StatusBadge, useLoad, useToast } from '../app/ui'
+import { blankLine, filledLines, linesTotal, useReceivers } from '../components/OrderActions'
 import { get, post } from '../lib/api'
 import { dayTime, decimalInput, num, rupees } from '../lib/format'
 import { depositText } from '../lib/cans'
@@ -17,8 +18,78 @@ import { workOutResults } from '../lib/tripResults'
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const MODES = [{ value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI / GPay' }, { value: 'bank', label: 'Bank' }, { value: 'cheque', label: 'Cheque' }]
 
-const blankRow = (stop) => ({ result: '', received_by: stop.receiver_name || '', back: stop.cans_back,
-  paid: '', mode: 'cash', fail_reason: '', fail_note: '' })
+/** A stop's blank result. `lines`: the money taken there, one line per way it was paid (cash, UPI …), each received by
+ *  the trip's driver (`driverKey`) unless changed. */
+const blankRow = (stop, driverKey) => ({ result: '', received_by: stop.receiver_name || '', back: stop.cans_back,
+  lines: [blankLine(driverKey)], fail_reason: '', fail_note: '' })
+
+/** "₹3,100 of this pays line 2 (SO/26-27/0020)": money at one stop that went to the same customer's order on another line
+ *  of the trip (more than this line's sheet total). `paid` for money already recorded. */
+const otherLinesText = (pieces, paid) => pieces
+  .map((p, i) => `${rupees(p.amount)}${i ? '' : ' of this'} ${paid ? 'paid' : 'pays'} line ${p.stop_no} (${p.number})`).join(' · ')
+
+/** The money taken at one stop, as on the order page: Full balance / All dues, a part payment, or several payments
+ *  (part cash, part UPI …), each with who has the money now. `orderDue` = this order's balance (the empties typed
+ *  counted); `most` = all the customer's dues — over `orderDue` clears their oldest bills. */
+function StopPayment({ name, lines, onChange, receivers, orderDue, most, forLines }) {
+  const many = lines.length > 1
+  const setLine = (i, changes) => onChange(lines.map((l, j) => (j === i ? { ...l, ...changes } : l)))
+  const setAmount = (amount) => onChange([{ ...lines[0], amount }])
+  const older = Math.round((most - orderDue) * 100) / 100
+  const total = linesTotal(lines)
+  return (
+    <div className="stop-pay">
+      {(orderDue > 0 || older > 0) && (
+        <div className="row wrap" style={{ gap: 6 }}>
+          {orderDue > 0 && <button type="button" className="chip" onClick={() => setAmount(orderDue.toFixed(2))}>Full balance {rupees(orderDue)}</button>}
+          {older > 0 && <button type="button" className="chip" onClick={() => setAmount(most.toFixed(2))}>All dues {rupees(most)}</button>}
+        </div>
+      )}
+      {lines.map((l, i) => {
+        const where = i ? `payment ${i + 1} at ${name}` : `at ${name}`
+        return (
+          <div key={i} className="stop-pay-line">
+            {many && (
+              <div className="stop-pay-head">
+                <span>Payment {i + 1}</span>
+                <button type="button" className="link" onClick={() => onChange(lines.filter((_, j) => j !== i))}>Remove</button>
+              </div>
+            )}
+            <div className="stop-pay-fields">
+              <div className="input-prefix"><span>₹</span>
+                <input className="input" inputMode="decimal" value={l.amount} placeholder="0" aria-label={i ? `Paid, ${where}` : `Paid at ${name}`}
+                  onChange={(e) => setLine(i, { amount: decimalInput(e.target.value, 2) })} onFocus={(e) => e.target.select()} />
+              </div>
+              <select className="input input-sm" value={l.mode} aria-label={`Paid by, ${where}`} onChange={(e) => setLine(i, { mode: e.target.value })}>
+                {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+              </select>
+              <label className="stop-pay-who stop-pay-wide">
+                <span>{l.mode === 'cash' ? 'Cash is with' : 'Sent to'}</span>
+                <select className="input input-sm" value={l.received_by} aria-label={`Received by, ${where}`}
+                  onChange={(e) => setLine(i, { received_by: e.target.value })}>
+                  {receivers.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                </select>
+              </label>
+              {l.mode !== 'cash' && (
+                <input className="input input-sm stop-pay-wide" value={l.reference} maxLength={60} aria-label={`Reference, ${where}`}
+                  placeholder={l.mode === 'cheque' ? 'Cheque number' : 'UPI / transaction ref (optional)'}
+                  onChange={(e) => setLine(i, { reference: e.target.value })} />
+              )}
+            </div>
+          </div>
+        )
+      })}
+      {forLines.length > 0 && <div className="stop-pay-note">{otherLinesText(forLines)}</div>}
+      <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+        <Button type="button" size="sm" kind="ghost" icon="plus"
+          onClick={() => onChange([...lines, blankLine(lines[lines.length - 1]?.received_by || receivers[0]?.value || '')])}>
+          Add another payment
+        </Button>
+        {many && total > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Total {rupees(total)}</span>}
+      </div>
+    </div>
+  )
+}
 
 /** "after line 4" / "after lines 4 and 5": the customer's earlier lines on this trip that the new balance counts. */
 const afterLines = (lines) => (!lines.length ? ''
@@ -38,6 +109,7 @@ export default function TripDetail() {
   const printer = usePrinter()
   const { meta } = useAuth()
   const { data: loaded, error: loadError, reload } = useLoad(() => get(`/trips/${id}/`), [id])
+  const listed = useReceivers()
   const [trip, setTrip] = useState(null)
   const [rows, setRows] = useState({})
   const [busy, setBusy] = useState(null)
@@ -46,7 +118,8 @@ export default function TripDetail() {
   useEffect(() => {
     if (!loaded) return
     setTrip(loaded)
-    setRows(Object.fromEntries(loaded.stop_list.filter((s) => s.outcome === 'pending').map((s) => [s.id, blankRow(s)])))
+    setRows(Object.fromEntries(loaded.stop_list.filter((s) => s.outcome === 'pending')
+      .map((s) => [s.id, blankRow(s, `driver:${loaded.driver.id}`)])))
   }, [loaded])
 
   if (loadError) return <ErrorNote error={loadError} onRetry={reload} />
@@ -55,17 +128,23 @@ export default function TripDetail() {
   const perCan = num(trip.deposit_per_can)
   const mayRecord = trip.can.record
   const mayPay = trip.can.pay
+  const driverKey = `driver:${trip.driver.id}`
+  // who may receive money (owner, counter staff, drivers, staff members); the trip's driver is always there
+  const receivers = (listed || []).some((r) => r.value === driverKey) ? listed
+    : [{ value: driverKey, label: `${trip.driver.name} (Driver)` }, ...(listed || [])]
   const pending = trip.stop_list.filter((s) => s.outcome === 'pending')
   const recorded = trip.stop_list.filter((s) => s.outcome !== 'pending')
   const setRow = (stopId, changes) => setRows((r) => ({ ...r, [stopId]: { ...r[stopId], ...changes } }))
   const chosen = pending.filter((s) => rows[s.id]?.result)
-  const worked = workOutResults(pending, rows, { perCan, mayPay, bills: trip.customer_bills })
+  const tripLines = trip.stop_list.map((s) => ({ order: s.order.id, stop_no: s.stop_no, number: s.order.number }))
+  const worked = workOutResults(pending, rows, { perCan, mayPay, bills: trip.customer_bills, tripLines })
   const problems = Object.fromEntries(pending.map((s) => [s.id, worked[s.id]?.problem || null]))
   const blocked = chosen.some((s) => problems[s.id])
   const takings = chosen.reduce((t, s) => {
     const row = rows[s.id]
     if (row.result !== 'delivered' || !mayPay) return t
-    return { ...t, [row.mode]: (t[row.mode] || 0) + num(row.paid) }
+    for (const l of row.lines) t[l.mode] = (t[l.mode] || 0) + num(l.amount)
+    return t
   }, {})
   const backTotal = chosen.reduce((n, s) => n + (rows[s.id].result === 'delivered' ? rows[s.id].back : 0), 0)
   const allDelivered = () => setRows((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.result ? v : { ...v, result: 'delivered' }])))
@@ -81,14 +160,16 @@ export default function TripDetail() {
       const row = rows[s.id]
       if (row.result === 'failed') return { stop: s.id, delivered: false, fail_reason: row.fail_reason, fail_note: row.fail_note }
       const body = { stop: s.id, delivered: true, received_by: row.received_by, cans_returned: row.back }
-      if (mayPay && num(row.paid) > 0) body.payment = { amount: decimalInput(row.paid, 2), mode: row.mode }
+      const payments = mayPay ? filledLines(row.lines).map((l) => ({ ...l, amount: decimalInput(l.amount, 2) })) : []
+      if (payments.length) body.payments = payments
       return body
     })
     try {
       const saved = await post(`/trips/${trip.id}/results/`, { stops })
       toast(`Saved ${plural(stops.length, 'result')}${saved.open ? ` · ${saved.open} still out` : ' · the trip is back'}.`)
       setTrip(saved)
-      setRows((r) => Object.fromEntries(saved.stop_list.filter((s) => s.outcome === 'pending').map((s) => [s.id, r[s.id] || blankRow(s)])))
+      setRows((r) => Object.fromEntries(saved.stop_list.filter((s) => s.outcome === 'pending')
+        .map((s) => [s.id, r[s.id] || blankRow(s, driverKey)])))
     } catch (e) {
       setError(e)
     } finally {
@@ -175,16 +256,8 @@ export default function TripDetail() {
                           <td className="stop-paid">
                             {row.result === 'delivered' && <>
                               <span className="stop-lbl">Paid</span>
-                              <div className="stop-pay-fields">
-                                <div className="input-prefix"><span>₹</span>
-                                  <input className="input" inputMode="decimal" value={row.paid} placeholder="0" aria-label={`Paid at ${s.customer.name}`}
-                                    onChange={(e) => setRow(s.id, { paid: decimalInput(e.target.value, 2) })} onFocus={(e) => e.target.select()} />
-                                </div>
-                                <select className="input input-sm" value={row.mode} aria-label={`Paid by at ${s.customer.name}`}
-                                  onChange={(e) => setRow(s.id, { mode: e.target.value })}>
-                                  {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-                                </select>
-                              </div>
+                              <StopPayment name={s.customer.name} lines={row.lines} onChange={(lines) => setRow(s.id, { lines })}
+                                receivers={receivers} orderDue={line.orderDue ?? 0} most={line.most ?? 0} forLines={line.forLines} />
                             </>}
                           </td>
                         )}
@@ -201,8 +274,9 @@ export default function TripDetail() {
             </table>
           </div>
           <p className="muted" style={{ fontSize: 12.5, margin: '10px 20px' }}>
-            Money collected pays this order first, then the customer&rsquo;s oldest unpaid bills. It stays with {trip.driver.name} until
-            it is handed over (Payments). Not delivered orders wait to be sent again.
+            Money collected pays this order first, then the customer&rsquo;s oldest unpaid bills. A customer who paid part in cash and
+            part online gets one line for each (Add another payment). Each stays with whoever received it ({trip.driver.name} unless
+            changed) until it is handed over (Payments). Not delivered orders wait to be sent again.
           </p>
         </Card>
       )}
@@ -225,7 +299,8 @@ export default function TripDetail() {
                     <td><StatusBadge status={s.outcome} label={s.outcome_label} />
                       <div className="sub">{s.outcome === 'delivered' ? `${s.received_by} · ${dayTime(s.delivered_at)}` : [s.fail_reason_label, s.fail_note].filter(Boolean).join(' · ')}</div></td>
                     <td className="num"><SheetMoney stop={s} /></td>
-                    <td className="num">{num(s.collected) > 0 ? rupees(s.collected) : '—'}</td>
+                    <td className="num">{num(s.collected) > 0 ? rupees(s.collected) : '—'}
+                      {s.paid_for_lines?.length > 0 && <div className="sub">{otherLinesText(s.paid_for_lines, true)}</div>}</td>
                   </tr>
                 ))}
               </tbody>
