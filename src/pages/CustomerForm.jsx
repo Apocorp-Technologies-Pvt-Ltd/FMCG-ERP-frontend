@@ -107,15 +107,19 @@ function CansCard({ customer }) {
  *  part of their dues and the money clears their oldest bills first (no adding up invoices by hand). */
 function DuesCard({ customer, onChanged }) {
   const navigate = useNavigate()
-  const { can } = useAuth()
+  const { can, isOwner } = useAuth()
   const dues = useLoad(() => get(`/customers/${customer.id}/bills/`), [customer.id])
   const [receiving, setReceiving] = useState(false)
+  const [addingPrev, setAddingPrev] = useState(false)
   const d = dues.data
   const due = num(d?.due)
   return (
     <Card title="Dues" pad={false} className="mt"
       sub={!d ? '' : due > 0 ? `${customer.name} owes ${rupees(due)}` : due < 0 ? `${rupees(-due)} in credit` : 'nothing due'}
-      actions={d && due > 0 && can('ledger.add_payment') && <Button kind="success" icon="rupee" onClick={() => setReceiving(true)}>Receive payment</Button>}>
+      actions={d && <>
+        {isOwner && <Button icon="plus" onClick={() => setAddingPrev(true)}>Previous balance</Button>}
+        {due > 0 && can('ledger.add_payment') && <Button kind="success" icon="rupee" onClick={() => setReceiving(true)}>Receive payment</Button>}
+      </>}>
       {dues.error ? <div style={{ padding: 16 }}><ErrorNote error={dues.error} onRetry={dues.reload} /></div> : <>
         {d && (num(d.paid_extra) > 0 || num(d.advance) > 0) && <div style={{ padding: '12px 16px 0' }}><BalanceNote account={d} name={customer.name} /></div>}
         <DataTable loading={dues.loading} rows={d?.bills} onRow={(b) => navigate(`/orders/${b.order}`)} empty="No unpaid bills."
@@ -130,7 +134,46 @@ function DuesCard({ customer, onChanged }) {
       </>}
       {receiving && d && <ReceivePaymentModal customer={customer} dues={d} onClose={() => setReceiving(false)}
         onDone={() => { setReceiving(false); dues.reload(); onChanged?.() }} />}
+      {addingPrev && <AddPreviousBalanceModal customer={customer} onClose={() => setAddingPrev(false)}
+        onDone={() => { setAddingPrev(false); dues.reload(); onChanged?.() }} />}
     </Card>
+  )
+}
+
+/** Owner only: a due the customer already owed from before (or outside) the system — one the bulk import did not pick
+ *  up. Recorded as one opening-balance bill, so it joins the customer's dues and a payment clears it oldest-first. */
+function AddPreviousBalanceModal({ customer, onClose, onDone }) {
+  const toast = useToast()
+  const [f, setF] = useState({ amount: '', note: '' })
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try {
+      await post(`/customers/${customer.id}/bills/`, { amount: num(f.amount).toFixed(2), note: f.note })
+      toast(`Previous balance of ${rupees(num(f.amount))} added for ${customer.name}`)
+      onDone()
+    } catch (e) {
+      toast(e?.response?.data?.detail || 'Could not add the previous balance', 'error')
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="Previous balance" sub={`${customer.name} · a due from before the system`} onClose={onClose} busy={busy} footer={<>
+      <Button onClick={onClose}>Cancel</Button>
+      <Button kind="primary" busy={busy} disabled={!num(f.amount)} onClick={save}>Add to dues</Button>
+    </>}>
+      <div style={{ padding: 16, display: 'grid', gap: 12 }}>
+        <p className="muted" style={{ fontSize: 13 }}>For money this customer already owed before you started using the
+          system (or that the balance import missed). It is added as one bill, so it shows in their dues and a payment
+          clears it along with the rest.</p>
+        <Field label="Amount owed (₹)" required>
+          <Input inputMode="decimal" autoFocus value={f.amount} placeholder="e.g. 5000"
+            onChange={(e) => setF((x) => ({ ...x, amount: decimalInput(e.target.value, 2) }))} />
+        </Field>
+        <Input label="Note (optional)" value={f.note} maxLength={260} placeholder="e.g. Carried over from the old register"
+          onChange={(e) => setF((x) => ({ ...x, note: e.target.value }))} />
+      </div>
+    </Modal>
   )
 }
 
