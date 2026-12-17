@@ -311,27 +311,13 @@ const sheetMoney = (v) => {
 
 /** The driver's delivery sheet: one line per order, the litres of each flavour in its own column, cans, AMT (bill +
  *  can deposit), P. BAL (the customer's other dues), TOTAL to collect, then PAID / N. BAL / CANS BACK for the driver to
- *  fill in — like the client's paper sheet. The lines come area by area (a heading where each area starts), then by
- *  invoice number. Spare numbered lines for notes. */
+ *  fill in — like the client's paper sheet. The lines come in the order the orders were ticked, one plain list: no
+ *  grouping by area (17 Dec 2026, client's wish); each line names its area. Spare numbered lines for notes. */
 export function DeliverySheetDoc({ data }) {
   const d = data
   const cols = d.columns
   const fillIn = <><td /><td /></>                  // PAID, N. BAL: the driver writes them in
-  const width = 2 + cols.length + (d.has_other ? 1 : 0) + 3 + 2
-  // the lines come area by area (then by invoice number): a heading line where a new area starts, unless no line has one
-  const areaOf = (r) => (r.area || '').split(/\s+/).filter(Boolean).join(' ')
-  const byArea = d.rows.some((r) => areaOf(r))
-  const lines = []
-  let lastArea = null
-  d.rows.forEach((r) => {
-    const area = areaOf(r)
-    if (byArea && area.toLowerCase() !== lastArea) {
-      lines.push({ heading: area || 'No area', key: `area-${lines.length}` })
-      lastArea = area.toLowerCase()
-    }
-    lines.push({ row: r, key: `${r.sr}-${r.order_number}` })
-  })
-  const spare = Math.max(3, 18 - lines.length)
+  const spare = Math.max(3, 18 - d.rows.length)
   return (
     <div className="doc paper-A4 sheet" style={docColor(data.print)}>
       <section className="doc-page">
@@ -354,13 +340,11 @@ export function DeliverySheetDoc({ data }) {
             </tr>
           </thead>
           <tbody>
-            {lines.map(({ heading, row: r, key }) => heading !== undefined ? (
-              <tr key={key} className="sheet-area"><td colSpan={width}>{heading}</td></tr>
-            ) : (
-              <tr key={key}>
+            {d.rows.map((r) => (
+              <tr key={`${r.sr}-${r.order_number}`}>
                 <td className="c">{r.sr}</td>
                 <td><b>{r.customer}</b>
-                  <span className="sub">{[!byArea && r.area, r.invoice_number, r.challan_number, r.attempt > 1 && `attempt ${r.attempt}`]
+                  <span className="sub">{[r.area, r.invoice_number, r.challan_number, r.attempt > 1 && `attempt ${r.attempt}`]
                     .filter(Boolean).join(' · ')}</span></td>
                 {cols.map((c) => <td key={c.product} className="c">{r.qty[c.product] || ''}</td>)}
                 {d.has_other && <td className="small">{r.other}</td>}

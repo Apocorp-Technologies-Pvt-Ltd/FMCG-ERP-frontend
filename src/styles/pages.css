@@ -394,6 +394,7 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* dispatch desk: ticking orders for one trip; the trip page's results table */
 .pick-table th.pick, .pick-table td.pick { width: 44px; text-align: center; padding-right: 4px; }
 .pick-table input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer; }
+.pick-table .pick-no { display: block; font-size: 11px; font-weight: 700; line-height: 1.2; color: var(--primary); }   /* its line on the sheet */
 .tbl tbody tr.is-picked td { background: #eff6ff; }
 .tbl .th-sub { font-weight: 500; text-transform: none; letter-spacing: 0; opacity: .8; }
 .input.input-sm { min-height: 34px; padding: 5px 9px; font-size: 13px; }

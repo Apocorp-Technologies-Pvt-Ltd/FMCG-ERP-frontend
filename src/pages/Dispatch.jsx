@@ -117,8 +117,8 @@ function SendOutModal({ orders, onClose, onDone }) {
             <Check checked={f.printSheet} onChange={(v) => set('printSheet', v)}>Print the driver&rsquo;s delivery sheet</Check>
           </div>
           <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-            Each order gets its invoice (if not made yet) and its delivery challan number. The orders are listed on the sheet
-            by area, then customer. The challans can be printed together from the trip page.
+            Each order gets its invoice (if not made yet) and its delivery challan number. The orders go on the sheet in the
+            order you ticked them. The challans can be printed together from the trip page.
           </p>
           <ErrorNote error={error} />
         </div>
@@ -153,7 +153,11 @@ export default function Dispatch() {
   const shown = waiting.filter((o) => (!area || areaOf(o) === area)
     && (!words || `${o.customer_name} ${o.number} ${o.area} ${o.items}`.toLowerCase().includes(words)))
   const pickable = (o) => o.approval !== 'awaiting'
-  const chosen = waiting.filter((o) => picked.has(o.id) && pickable(o))      // orders that went meanwhile drop out
+  // in the order they were ticked (a Set keeps it): that is the order of the lines on the delivery sheet. Orders that
+  // went meanwhile drop out.
+  const byId = useMemo(() => new Map(waiting.map((o) => [o.id, o])), [waiting])
+  const chosen = [...picked].map((id) => byId.get(id)).filter((o) => o && pickable(o))
+  const lineNo = new Map(chosen.map((o, i) => [o.id, i + 1]))
   const shownPickable = shown.filter(pickable)
   const allShown = shownPickable.length > 0 && shownPickable.every((o) => picked.has(o.id))
 
@@ -220,7 +224,8 @@ export default function Dispatch() {
                         <tr key={o.id} className={`${mayDispatch && ok ? 'clickable' : ''}${on ? ' is-picked' : ''}`}
                           onClick={mayDispatch && ok ? () => toggle(o.id) : undefined}>
                           <td className="pick">{mayDispatch && <input type="checkbox" checked={on} disabled={!ok} aria-label={`Tick ${o.customer_name} ${o.number}`}
-                            onChange={() => toggle(o.id)} onClick={(e) => e.stopPropagation()} />}</td>
+                            onChange={() => toggle(o.id)} onClick={(e) => e.stopPropagation()} />}
+                            {on && <span className="pick-no" title="Line on the delivery sheet">{lineNo.get(o.id)}</span>}</td>
                           <td>
                             <span className="strong">{o.customer_name}</span>
                             <div className="sub"><Link className="code" to={`/orders/${o.id}`} onClick={(e) => e.stopPropagation()}>{o.number}</Link>
