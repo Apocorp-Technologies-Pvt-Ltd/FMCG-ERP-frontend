@@ -3,11 +3,11 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { get, post } from '../lib/api'
-import { ChallanDoc, ChallansDoc, DeliverySheetDoc, InvoiceDoc } from './docs'
+import { ChallanDoc, ChallansDoc, CreditNoteDoc, DeliverySheetDoc, InvoiceDoc } from './docs'
 import { Button } from './ui'
 
 const PrintContext = createContext(null)
-const DOCS = { invoice: InvoiceDoc, challan: ChallanDoc, challans: ChallansDoc, sheet: DeliverySheetDoc }
+const DOCS = { invoice: InvoiceDoc, creditNote: CreditNoteDoc, challan: ChallanDoc, challans: ChallansDoc, sheet: DeliverySheetDoc }
 const MARGINS = { A5: '6mm', A4: '11mm' }
 
 // The paper size goes in a constructed style sheet: the web app's security policy blocks inline <style> tags.
@@ -103,14 +103,19 @@ async function loadChallan(orderId) {
   return data
 }
 
-/** Returns { invoice(id), challan(orderId), challans(orderIds), deliverySheet(tripId) } — each fetches, then opens the
- *  print dialog. */
+/** Returns { invoice(id), creditNote(id), challan(orderId), challans(orderIds), deliverySheet(tripId) } — each fetches,
+ *  then opens the print dialog. */
 export function usePrinter() {
   const print = useContext(PrintContext)
   return {
     invoice: useCallback(async (invoiceId) => {
       const data = await post(`/invoices/${invoiceId}/print/`)
       print('invoice', data, data.print.paper_size, 'portrait', null, true)
+      return data
+    }, [print]),
+    creditNote: useCallback(async (creditNoteId) => {     // a short delivery's credit note: straight to the printer
+      const data = await post(`/credit-notes/${creditNoteId}/print/`)
+      print('creditNote', data, data.print.paper_size, 'portrait')
       return data
     }, [print]),
     challan: useCallback(async (orderId) => {

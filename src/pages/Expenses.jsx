@@ -211,8 +211,10 @@ export default function Expenses() {
   // category, search or other source is chosen (a pay-back has none of those)
   const paidBack = !filters.category && !words && ['', 'office'].includes(filters.paid_from) ? num(s?.office_paid_back) : 0
   const officeBills = source('office')
-  const officeSub = !paidBack ? ''
-    : officeBills ? `${rupees(officeBills, { decimals: false })} on bills + ${rupees(paidBack, { decimals: false })} paid back to staff`
+  // "Out of office cash", not "Office cash": it is what left the office cash over these dates, pay-backs included —
+  // not the Daily sales report's day of every expense (18 Dec 2026)
+  const officeSub = !paidBack ? 'bills paid from office cash'
+    : officeBills ? `${rupees(officeBills, { decimals: false })} bills + ${rupees(paidBack, { decimals: false })} paid back to staff`
       : 'paid back to staff & drivers'
   const rows = list.data?.results || []
 
@@ -227,7 +229,7 @@ export default function Expenses() {
       <div className="grid" style={{ marginBottom: 16 }}>
         <StatCard label="Spent" value={s ? rupees(s.total, { decimals: false }) : '…'} tone="bad" sub={s ? `${s.count} expense${s.count === 1 ? '' : 's'}` : ''} />
         <StatCard label="Paid by staff & drivers" value={s ? rupees(source('staff'), { decimals: false }) : '…'} sub="from collections or own pocket" />
-        <StatCard label="Office cash" value={s ? rupees(officeBills + paidBack, { decimals: false }) : '…'} sub={officeSub} />
+        <StatCard label="Out of office cash" value={s ? rupees(officeBills + paidBack, { decimals: false }) : '…'} sub={officeSub} />
         <StatCard label="Bank & UPI" value={s ? rupees(source('bank') + source('upi'), { decimals: false }) : '…'}
           sub={s?.by_category[0] ? `most on ${s.by_category[0].category}` : ''} />
       </div>

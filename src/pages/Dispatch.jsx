@@ -1,6 +1,7 @@
 // pages/Dispatch.jsx — the packing and dispatch desk (SOP parts B and D). The client sends many orders at a time, by
 // area: tick the orders, send them out together on one trip (one driver, one vehicle, one delivery sheet), and record
 // the whole trip from the driver's sheet when he is back (pages/TripDetail.jsx). Also: orders out now, pickups waiting.
+// Van stock (17 Dec 2026): a trip may also carry extra mix with no buyer yet (components/VanLines).
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import Icon from '../app/icons'
@@ -9,6 +10,8 @@ import { usePrinter } from '../app/printing'
 import { BannerButton, Button, Card, Check, Empty, ErrorNote, Input, Loading, Modal, OrderBadge, PageHead, SearchInput, Select,
   useLoad, useToast } from '../app/ui'
 import { CollectModal, readLast, saveLast, signedDecimal } from '../components/OrderActions'
+import VanLines, { useActiveProducts, vanBody, vanProblem } from '../components/VanLines'
+import { cansFor, inCans } from '../lib/cans'
 import { download, get, post, qs } from '../lib/api'
 import { day, dayTime, isoToday, num, rupees, time } from '../lib/format'
 
@@ -45,6 +48,13 @@ function SendOutModal({ orders, onClose, onDone }) {
   const fleet = useLoad(() => Promise.all([get('/drivers/'), get('/vehicles/')]), [])
   const [drivers, vehicles] = fleet.data ? [fleet.data[0].filter((d) => d.is_active), fleet.data[1].filter((v) => v.is_active)] : [null, []]
   const [f, setF] = useState({ driver: '', vehicle: '', vehicle_number: '', instructions: '', temperature: '', collect: true, printSheet: true })
+  const products = useActiveProducts()
+  const [extra, setExtra] = useState([])            // extra on the van: [{product, quantity}]
+  const extraProblem = vanProblem(extra, products)
+  const extraCans = vanBody(extra).reduce((n, l) => {
+    const product = (products || []).find((p) => p.id === l.product)
+    return n + (product && inCans(product) ? cansFor(num(l.quantity)) : 0)
+  }, 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
@@ -58,7 +68,7 @@ function SendOutModal({ orders, onClose, onDone }) {
     setBusy(true)
     setError(null)
     const body = { orders: orders.map((o) => o.id), driver: Number(driver), instructions: f.instructions, collect: f.collect,
-      temperature: f.temperature === '' || f.temperature === '-' ? null : f.temperature }
+      temperature: f.temperature === '' || f.temperature === '-' ? null : f.temperature, extra: vanBody(extra) }
     if (vehicle === 'typed') body.vehicle_number = f.vehicle_number
     else if (vehicle) body.vehicle = Number(vehicle)
     try {
@@ -76,11 +86,12 @@ function SendOutModal({ orders, onClose, onDone }) {
   }
 
   return (
-    <Modal title="Send out on one trip" sub={`${plural(orders.length, 'order')} · ${plural(cans, 'full can')} · ${areas.join(', ')}`}
+    <Modal title="Send out on one trip"
+      sub={`${plural(orders.length, 'order')} · ${plural(cans, 'full can')}${extraCans ? ` + ${extraCans} extra` : ''} · ${areas.join(', ')}`}
       size="wide" onClose={onClose} busy={busy} footer={<>
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
         <Button kind="primary" icon="truck" busy={busy} onClick={submit}
-          disabled={!driver || (vehicle === 'typed' && !f.vehicle_number.trim())}>
+          disabled={!driver || (vehicle === 'typed' && !f.vehicle_number.trim()) || !!extraProblem}>
           Send {plural(orders.length, 'order')}{f.printSheet ? ' & print sheet' : ''}
         </Button>
       </>}>
@@ -109,6 +120,16 @@ function SendOutModal({ orders, onClose, onDone }) {
             <span />
             <Input label="Instructions for the driver" value={f.instructions} onChange={(e) => set('instructions', e.target.value)}
               fieldClass="span-2" placeholder="e.g. Collect all old dues" maxLength={300} />
+          </div>
+          <div>
+            <div className="section-label">Extra on the van <span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>(optional — no buyer yet)</span></div>
+            {products === null ? <Loading /> : <VanLines lines={extra} onChange={setExtra} products={products} />}
+            {extraProblem
+              ? <div className="field-error">{extraProblem}</div>
+              : <p className="muted" style={{ fontSize: 12.5, margin: '6px 0 0' }}>
+                  For a customer who wants more, or a shop on the route. It prints on the sheet with the load total; what the
+                  driver gives from it is recorded on the trip page, and the van is counted back when it returns.
+                </p>}
           </div>
           <div className="stack" style={{ gap: 8 }}>
             <Check checked={f.collect} onChange={(v) => set('collect', v)}>
@@ -250,7 +271,7 @@ export default function Dispatch() {
             )}
           </Card>
 
-          <Card title="Trips" sub={`out now, and sent on ${day(date)}`} pad={false}>
+          <Card title="Trips" sub={`out now, back to count, and sent on ${day(date)}`} pad={false}>
             {!data.trips.length ? <Empty icon="truck">No trips out, and none sent this day.</Empty> : data.trips.map((t) => (
               <div key={t.id} className="list-row" style={{ flexWrap: 'wrap' }}>
                 <div className="cust-mark" style={{ width: 38, height: 38 }}><Icon name="truck" size={18} /></div>
@@ -259,7 +280,9 @@ export default function Dispatch() {
                   <span>{plural(t.stops, 'order')} · {t.open ? `${t.open} still out` : 'all recorded'} · sent {dayTime(t.dispatched_at)}
                     {num(t.to_collect) > 0 ? ` · to collect ${rupees(t.to_collect)}` : ''}</span>
                 </div>
-                <span className={`badge s-${t.status === 'out' ? 'out_for_delivery' : 'delivered'}`}>{t.status === 'out' ? 'Out' : 'Back'}</span>
+                <span className={`badge s-${t.status === 'out' ? 'out_for_delivery' : t.status === 'back' ? 'due' : 'delivered'}`}
+                  title={t.status === 'back' ? 'Every stop is recorded: count the van back to close the trip' : undefined}>
+                  {t.status === 'out' ? 'Out' : t.status === 'back' ? 'Back · count the van' : 'Closed'}</span>
                 <Button icon="print" busy={busy === `sheet-${t.id}`} onClick={() => run(`sheet-${t.id}`, () => printer.deliverySheet(t.id))}>Delivery sheet</Button>
                 <Button kind={t.open && mayRecord ? 'success' : undefined} icon={t.open && mayRecord ? 'check' : 'eye'}
                   onClick={() => navigate(`/dispatch/trips/${t.id}`)}>{t.open && mayRecord ? 'Record results' : 'Open'}</Button>

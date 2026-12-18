@@ -3,16 +3,22 @@
 // clears the customer's old bills, as the sheet's TOTAL does). Same rules as the server: any empty can may come back
 // (each gives its deposit back), no more money than the customer owes in all. The lines are worked out one after another, as the
 // server saves them, so a customer's second order on the trip starts from what their first line leaves.
-import { useEffect, useState } from 'react'
+// Short (17 Dec 2026): the customer took less than was sent — a credit note brings the bill down (components/ShortFields).
+// Van stock (17 Dec 2026): the extra on the van, extra given from it, and the van count that closes the trip
+// (components/VanStock).
+import { Fragment, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../app/auth'
 import Icon from '../app/icons'
 import { usePrinter } from '../app/printing'
 import { BannerButton, Button, Card, Check, Counter, ErrorNote, Loading, PageHead, StatusBadge, useLoad, useToast } from '../app/ui'
-import { blankLine, filledLines, linesTotal, useReceivers } from '../components/OrderActions'
+import { blankLine, filledLines, linesTotal, nextLine, pickReceiver, useReceivers, withMode } from '../components/OrderActions'
+import ShortFields from '../components/ShortFields'
+import { CountCard, VanCard } from '../components/VanStock'
 import { get, post } from '../lib/api'
 import { dayTime, decimalInput, num, rupees } from '../lib/format'
 import { depositText } from '../lib/cans'
+import { blankShort, shortBody } from '../lib/short'
 import { workOutResults } from '../lib/tripResults'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -21,7 +27,9 @@ const MODES = [{ value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI / G
 /** A stop's blank result. `lines`: the money taken there, one line per way it was paid (cash, UPI …), each received by
  *  the trip's driver (`driverKey`) unless changed. */
 const blankRow = (stop, driverKey) => ({ result: '', received_by: stop.receiver_name || '', back: stop.cans_back,
-  lines: [blankLine(driverKey)], fail_reason: '', fail_note: '' })
+  lines: [blankLine(driverKey)], fail_reason: '', fail_note: '', short: blankShort(stop.short_form) })
+/** Delivered in full or short: the goods (some of them) stayed with the customer. */
+const took = (row) => row?.result === 'delivered' || row?.result === 'short'
 
 /** "₹3,100 of this pays line 2 (SO/26-27/0020)": money at one stop that went to the same customer's order on another line
  *  of the trip (more than this line's sheet total). `paid` for money already recorded. */
@@ -60,13 +68,14 @@ function StopPayment({ name, lines, onChange, receivers, orderDue, most, forLine
                 <input className="input" inputMode="decimal" value={l.amount} placeholder="0" aria-label={i ? `Paid, ${where}` : `Paid at ${name}`}
                   onChange={(e) => setLine(i, { amount: decimalInput(e.target.value, 2) })} onFocus={(e) => e.target.select()} />
               </div>
-              <select className="input input-sm" value={l.mode} aria-label={`Paid by, ${where}`} onChange={(e) => setLine(i, { mode: e.target.value })}>
+              <select className="input input-sm" value={l.mode} aria-label={`Paid by, ${where}`}
+                onChange={(e) => onChange(lines.map((x, j) => (j === i ? withMode(x, e.target.value, receivers) : x)))}>
                 {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
               </select>
               <label className="stop-pay-who stop-pay-wide">
                 <span>{l.mode === 'cash' ? 'Cash is with' : 'Sent to'}</span>
                 <select className="input input-sm" value={l.received_by} aria-label={`Received by, ${where}`}
-                  onChange={(e) => setLine(i, { received_by: e.target.value })}>
+                  onChange={(e) => onChange(lines.map((x, j) => (j === i ? pickReceiver(x, e.target.value) : x)))}>
                   {receivers.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                 </select>
               </label>
@@ -82,7 +91,7 @@ function StopPayment({ name, lines, onChange, receivers, orderDue, most, forLine
       {forLines.length > 0 && <div className="stop-pay-note">{otherLinesText(forLines)}</div>}
       <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
         <Button type="button" size="sm" kind="ghost" icon="plus"
-          onClick={() => onChange([...lines, blankLine(lines[lines.length - 1]?.received_by || receivers[0]?.value || '')])}>
+          onClick={() => onChange([...lines, nextLine(lines, receivers)])}>
           Add another payment
         </Button>
         {many && total > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Total {rupees(total)}</span>}
@@ -107,7 +116,7 @@ export default function TripDetail() {
   const { id } = useParams()
   const toast = useToast()
   const printer = usePrinter()
-  const { meta } = useAuth()
+  const { meta, can } = useAuth()
   const { data: loaded, error: loadError, reload } = useLoad(() => get(`/trips/${id}/`), [id])
   const listed = useReceivers()
   const [trip, setTrip] = useState(null)
@@ -128,6 +137,7 @@ export default function TripDetail() {
   const perCan = num(trip.deposit_per_can)
   const mayRecord = trip.can.record
   const mayPay = trip.can.pay
+  const mayShort = !!trip.can.short
   const driverKey = `driver:${trip.driver.id}`
   // who may receive money (owner, counter staff, drivers, staff members); the trip's driver is always there
   const receivers = (listed || []).some((r) => r.value === driverKey) ? listed
@@ -142,11 +152,12 @@ export default function TripDetail() {
   const blocked = chosen.some((s) => problems[s.id])
   const takings = chosen.reduce((t, s) => {
     const row = rows[s.id]
-    if (row.result !== 'delivered' || !mayPay) return t
+    if (!took(row) || !mayPay) return t
     for (const l of row.lines) t[l.mode] = (t[l.mode] || 0) + num(l.amount)
     return t
   }, {})
-  const backTotal = chosen.reduce((n, s) => n + (rows[s.id].result === 'delivered' ? rows[s.id].back : 0), 0)
+  const backTotal = chosen.reduce((n, s) => n + (took(rows[s.id]) ? rows[s.id].back : 0), 0)
+  const shortCount = chosen.filter((s) => rows[s.id].result === 'short').length
   const allDelivered = () => setRows((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.result ? v : { ...v, result: 'delivered' }])))
 
   const print = async (key, job) => {
@@ -160,6 +171,7 @@ export default function TripDetail() {
       const row = rows[s.id]
       if (row.result === 'failed') return { stop: s.id, delivered: false, fail_reason: row.fail_reason, fail_note: row.fail_note }
       const body = { stop: s.id, delivered: true, received_by: row.received_by, cans_returned: row.back }
+      if (row.result === 'short') body.short = shortBody(row.short)
       const payments = mayPay ? filledLines(row.lines).map((l) => ({ ...l, amount: decimalInput(l.amount, 2) })) : []
       if (payments.length) body.payments = payments
       return body
@@ -204,9 +216,11 @@ export default function TripDetail() {
                   const row = rows[s.id]
                   if (!row) return null
                   const line = worked[s.id]
-                  const left = row.result === 'delivered' ? line.left : null
+                  const left = took(row) ? line.left : null
+                  const fullOut = line.short ? line.short.cansLeft : s.cans_out
                   return (
-                    <tr key={s.id} className={row.result ? 'is-picked' : ''}>
+                    <Fragment key={s.id}>
+                    <tr className={row.result ? 'is-picked' : ''}>
                       <td className="num stop-num">{s.stop_no}</td>
                       <td className="stop-cust">
                         <span className="strong">{s.customer.name}</span>
@@ -220,10 +234,14 @@ export default function TripDetail() {
                           <div className="row stop-result-chips" style={{ gap: 6 }}>
                             <button type="button" className="chip" aria-pressed={row.result === 'delivered'}
                               onClick={() => setRow(s.id, { result: row.result === 'delivered' ? '' : 'delivered' })}>Delivered</button>
+                            {mayShort && s.short_form && (
+                              <button type="button" className="chip" aria-pressed={row.result === 'short'} title="Delivered, but the customer took less"
+                                onClick={() => setRow(s.id, { result: row.result === 'short' ? '' : 'short' })}>Short</button>
+                            )}
                             <button type="button" className="chip" aria-pressed={row.result === 'failed'}
                               onClick={() => setRow(s.id, { result: row.result === 'failed' ? '' : 'failed' })}>Not delivered</button>
                           </div>
-                          {row.result === 'delivered' && (
+                          {took(row) && (
                             <input className="input input-sm" value={row.received_by} maxLength={80} placeholder="Received by"
                               aria-label={`Received by at ${s.customer.name}`} onChange={(e) => setRow(s.id, { received_by: e.target.value })} />
                           )}
@@ -246,15 +264,15 @@ export default function TripDetail() {
                       ) : <>
                         <td className="stop-empties">
                           <span className="stop-lbl">Empties back</span>
-                          {row.result === 'delivered'
+                          {took(row)
                             ? <><Counter label={`empties back at ${s.customer.name}`} value={row.back} max={999}
                               onChange={(v) => setRow(s.id, { back: v })} />
-                              <div className="sub" style={{ marginTop: 4 }}>{s.cans_out} full out · deposit {depositText(line.deposit, rupees).toLowerCase()}</div></>
+                              <div className="sub" style={{ marginTop: 4 }}>{fullOut} full out · deposit {depositText(line.deposit, rupees).toLowerCase()}</div></>
                             : <span className="muted">{s.cans_out} out / {s.cans_back} back</span>}
                         </td>
                         {mayPay && (
                           <td className="stop-paid">
-                            {row.result === 'delivered' && <>
+                            {took(row) && <>
                               <span className="stop-lbl">Paid</span>
                               <StopPayment name={s.customer.name} lines={row.lines} onChange={(lines) => setRow(s.id, { lines })}
                                 receivers={receivers} orderDue={line.orderDue ?? 0} most={line.most ?? 0} forLines={line.forLines} />
@@ -268,6 +286,15 @@ export default function TripDetail() {
                         </td>
                       </>}
                     </tr>
+                    {row.result === 'short' && line.short && (
+                      <tr className="short-row is-picked">
+                        <td colSpan={mayPay ? 7 : 6}>
+                          <ShortFields short={row.short} onChange={(v) => setRow(s.id, { short: v })} worked={line.short} cansOut={s.cans_out}
+                            name={s.customer.name} mayAddOrder={can('sales.add_salesorder')} />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   )
                 })}
               </tbody>
@@ -284,6 +311,8 @@ export default function TripDetail() {
         <div className="alert alert-info"><Icon name="info" size={16} /><span>{plural(pending.length, 'order')} still out. Results are recorded by a colleague allowed to record deliveries.</span></div>
       )}
 
+      <VanCard trip={trip} receivers={receivers} onSaved={setTrip} />
+
       <Card title={pending.length ? 'Already recorded' : 'Results'} className="mt" pad={false}
         sub={pending.length ? `${recorded.length} of ${trip.stops}` : `all ${trip.stops} recorded${trip.back_at ? ` · back ${dayTime(trip.back_at)}` : ''}`}>
         {!recorded.length ? <p className="muted" style={{ padding: '14px 20px', margin: 0 }}>Nothing recorded yet.</p> : (
@@ -293,11 +322,16 @@ export default function TripDetail() {
               <tbody>
                 {recorded.map((s) => (
                   <tr key={s.id}>
-                    <td className="num">{s.stop_no}</td>
+                    <td className="num">{s.van_sale ? `${s.stop_no}+` : s.stop_no}</td>
                     <td><span className="strong">{s.customer.name}</span>
                       <div className="sub"><Link className="code" to={`/orders/${s.order.id}`}>{s.order.number}</Link>{s.area ? ` · ${s.area}` : ''}</div></td>
-                    <td><StatusBadge status={s.outcome} label={s.outcome_label} />
-                      <div className="sub">{s.outcome === 'delivered' ? `${s.received_by} · ${dayTime(s.delivered_at)}` : [s.fail_reason_label, s.fail_note].filter(Boolean).join(' · ')}</div></td>
+                    <td><StatusBadge status={s.outcome} label={s.van_sale ? 'Extra from the van' : s.credit_note ? 'Delivered – short' : s.outcome_label} />
+                      <div className="sub">{s.outcome === 'delivered' ? `${s.received_by} · ${dayTime(s.delivered_at)}` : [s.fail_reason_label, s.fail_note].filter(Boolean).join(' · ')}</div>
+                      {s.credit_note && (
+                        <div className="sub">Took less ({s.credit_note.reason_label.toLowerCase()}) · credit note{' '}
+                          <button type="button" className="link" onClick={() => print(`cn-${s.id}`, () => printer.creditNote(s.credit_note.id))}>
+                            {s.credit_note.number}</button>{' '}{rupees(s.credit_note.total)}</div>
+                      )}</td>
                     <td className="num"><SheetMoney stop={s} /></td>
                     <td className="num">{num(s.collected) > 0 ? rupees(s.collected) : '—'}
                       {s.paid_for_lines?.length > 0 && <div className="sub">{otherLinesText(s.paid_for_lines, true)}</div>}</td>
@@ -309,6 +343,8 @@ export default function TripDetail() {
         )}
       </Card>
 
+      <CountCard key={`${trip.id}-${trip.status}`} trip={trip} onSaved={setTrip} />
+
       {error && <div style={{ marginTop: 16 }}><ErrorNote error={error} /></div>}
 
       {mayRecord && pending.length > 0 && (
@@ -318,7 +354,8 @@ export default function TripDetail() {
             {chosen.length > 0 && (
               <div className="muted" style={{ fontSize: 12.5 }}>
                 {[...MODES.filter((m) => takings[m.value] > 0).map((m) => `${m.label} ${rupees(takings[m.value])}`),
-                  `${plural(backTotal, 'empty can')} back`].join(' · ')}
+                  `${plural(backTotal, 'empty can')} back`, shortCount ? `${shortCount} short ${shortCount === 1 ? 'delivery' : 'deliveries'}` : '']
+                  .filter(Boolean).join(' · ')}
               </div>
             )}
           </div>

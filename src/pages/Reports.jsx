@@ -19,6 +19,8 @@ const INFO = {
   dues: { title: 'Customer dues', text: 'Who still owes money', icon: 'rupee' },
   'previous-balance': { title: 'Customer previous balance', text: 'What each customer owed before the period, bills, payments and balance now', icon: 'customers' },
   'cancelled-invoices': { title: 'Cancelled invoices', text: 'Owner check: what was cancelled and why', icon: 'ban' },
+  'credit-notes': { title: 'Credit notes (short deliveries)', text: 'Who took less at the door, what, why, and the value given back', icon: 'receipt' },
+  'van-stock': { title: 'Van stock & trip counts', text: 'Extra on the van, extra given, what came back and any difference', icon: 'truck' },
   'invoice-register': { title: 'Invoice register', text: 'Every invoice of a period, live and cancelled', icon: 'invoice' },
   'challan-register': { title: 'Delivery challan register', text: 'Every delivery challan, its temperature and signed copy', icon: 'truck' },
   'pending-orders': { title: 'Pending orders', text: 'Not yet delivered or collected, oldest first', icon: 'clock' },
@@ -38,8 +40,18 @@ function cell(value, type) {
 }
 
 /** A line under the Total row (e.g. the day's expenses on Daily sales): the label across the columns before the one
- *  its value sits in, the value in that column, blank cells after it. */
+ *  its value sits in, the value in that column, blank cells after it. A line of words (`text`, e.g. Daily sales' Cash /
+ *  UPI split) runs across all the figure columns instead. */
 function FooterRow({ row, columns }) {
+  if (row.text !== undefined) {
+    const from = Math.max(1, columns.findIndex((c) => NUMERIC.includes(c.type)))
+    return (
+      <tr>
+        <td colSpan={from}>{row.label}</td>
+        <td colSpan={Math.max(1, columns.length - from)} className="num">{row.text}</td>
+      </tr>
+    )
+  }
   const at = Math.max(1, columns.findIndex((c) => c.key === row.key))
   return (
     <tr>
@@ -60,7 +72,7 @@ export default function Reports() {
   const list = useLoad(() => get('/reports/'), [])
   const name = params.get('r') || list.data?.[0]?.name || ''      // the first report this login may open
   const period = list.data?.find((r) => r.name === name)?.period || (name === 'daily-sales' ? 'day' : ['cans', 'dues', 'pending-payments', 'pending-orders', 'price-lists'].includes(name) ? 'none' : 'range')
-  const byDriver = name === 'delivery-status' || name === 'challan-register'
+  const byDriver = name === 'delivery-status' || name === 'challan-register' || name === 'van-stock'
   const [filters, setFilters] = useState({ date: isoToday(), date_from: presets[1].from, date_to: presets[1].to, driver: '', receiver: '' })
   const [drivers, setDrivers] = useState([])
   const [receivers, setReceivers] = useState([])

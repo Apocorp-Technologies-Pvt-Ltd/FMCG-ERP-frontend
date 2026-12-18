@@ -48,7 +48,7 @@ function ProductModal({ product, onClose, onSaved }) {
             onChange={(e) => set('default_rate', decimalInput(e.target.value, 2))} hint="Pre-fills on orders; can be changed per order." />
           <div style={{ alignSelf: 'center' }}>
             {f.unit === 'L'
-              ? <Switch checked={f.returnable_can} onChange={(v) => set('returnable_can', v)} label="Goes out in returnable 10-litre cans (packs of 10, 5 and 1 L, whole litres)" />
+              ? <Switch checked={f.returnable_can} onChange={(v) => set('returnable_can', v)} label="Goes out in returnable cans (10 L and 5 L cans, one can each; 1 L packs need no can; whole litres)" />
               : <span className="muted" style={{ fontSize: 12.5 }}>Only litre products go in returnable cans.</span>}
           </div>
           <Input label="HSN code" inputMode="numeric" value={f.hsn} error={err('hsn')} onChange={(e) => set('hsn', e.target.value.replace(/\D/g, '').slice(0, 8))}

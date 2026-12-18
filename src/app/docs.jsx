@@ -1,5 +1,5 @@
-// app/docs.jsx — the printed documents: invoice (plain or GST), delivery challan with drop details, and the driver's
-// delivery sheet for a trip.
+// app/docs.jsx — the printed documents: invoice (plain or GST), credit note (a short delivery), delivery challan with
+// drop details, and the driver's delivery sheet for a trip.
 import { amount, day, dayTime, qty, rupees } from '../lib/format'
 
 /** The plain header of the driver's delivery sheet: logo, name, address and contacts, the title and the sheet number. */
@@ -84,6 +84,7 @@ function InvoiceHead({ seller, print, title, copy, stamps = [], tax }) {
 export function InvoiceDoc({ data }) {
   const { invoice: inv, print, cans, account } = data
   const deposit = Number(cans?.deposit || 0)
+  const credit = Number(data.credit_note?.total || 0)          // a short delivery: what was not taken comes off
   const prevBalance = Number(account?.previous_balance || 0)
   const showCans = cans && (cans.out || cans.returned || deposit)
   const tax = inv.kind === 'tax'
@@ -159,9 +160,13 @@ export function InvoiceDoc({ data }) {
               {tax && !inv.intra_state && <><span>IGST</span><span>{amount(inv.igst)}</span></>}
               {Number(inv.round_off) !== 0 && <><span>Round off</span><span>{Number(inv.round_off) > 0 ? '+' : '−'} {amount(Math.abs(inv.round_off))}</span></>}
               <span className="grand">Grand total</span><span className="grand">{rupees(inv.total)}</span>
+              {credit > 0 && <>
+                <span>Less credit note {data.credit_note.number} (not taken)</span><span>− {amount(credit)}</span>
+                <span><b>Bill for what was taken</b></span><span><b>{rupees(Number(inv.total) - credit)}</b></span>
+              </>}
               {deposit !== 0 && <>
                 <span>{deposit > 0 ? 'Can deposit (refundable)' : 'Can deposit given back'}</span><span>{deposit > 0 ? '+' : '−'} {amount(Math.abs(deposit))}</span>
-                <span><b>Amount to pay</b></span><span><b>{rupees(Number(inv.total) + deposit)}</b></span>
+                <span><b>Amount to pay</b></span><span><b>{rupees(Number(inv.total) - credit + deposit)}</b></span>
               </>}
               {prevBalance > 0.005 && <>
                 <span>Previous balance</span><span>+ {amount(prevBalance)}</span>
@@ -188,6 +193,94 @@ export function InvoiceDoc({ data }) {
             <div className="doc-sign receiver"><div className="line">Receiver’s signature</div></div>
             <div className="doc-thanks">Thank you for your business!</div>
             <div className="doc-sign"><div className="line">For {inv.seller.name}<br />Authorised signatory</div></div>
+          </footer>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/** A credit note for a short delivery (the customer took less at the door): the invoice it is against, what was sent,
+ *  taken and not taken, and the value given back with the GST that comes off. The invoice's letterhead and copies. */
+export function CreditNoteDoc({ data }) {
+  const { credit_note: cn, print } = data
+  const tax = cn.kind === 'tax'
+  const stamps = [print.reprint && 'REPRINT', cn.status === 'cancelled' && 'CANCELLED'].filter(Boolean)
+  const items = cn.lines.filter((l) => Number(l.quantity) > 0)
+  const lineDiscounts = items.some((l) => Number(l.discount_pct) > 0)
+  const roundOff = Number(cn.round_off)
+  return (
+    <div className={`doc paper-${print.paper_size}`} style={docColor(print)}>
+      {print.copies.map((copy) => (
+        <section className="doc-page" key={copy}>
+          <InvoiceHead seller={cn.seller} print={print} title={cn.title} copy={copy} stamps={stamps} tax={tax} />
+
+          <div className="doc-meta">
+            <div className="doc-box">
+              <div className="doc-box-label">Credit to</div>
+              <b>{cn.buyer.name}</b>
+              <div className="pre">{cn.buyer.address}</div>
+              <div>Mobile: {cn.buyer.mobile}</div>
+              {tax && <div>GSTIN: <b>{cn.buyer.gstin || 'Unregistered'}</b>  ·  {cn.buyer.state_name} ({cn.buyer.state_code})</div>}
+            </div>
+            <div className="doc-box">
+              <div className="doc-kv">
+                <span>Credit note no.</span><span>{cn.number}</span>
+                <span>Date</span><span>{day(cn.note_date)}</span>
+                <span>Against invoice</span><span>{cn.invoice_number} of {day(cn.invoice_date)}</span>
+                <span>Order no.</span><span>{cn.order_number}</span>
+                {cn.challan_number && <><span>Challan no.</span><span>{cn.challan_number}</span></>}
+                <span>Reason</span><span>{cn.reason_label}{cn.note ? ` — ${cn.note}` : ''}</span>
+              </div>
+            </div>
+          </div>
+
+          <table className="doc-table">
+            <thead>
+              <tr>
+                <th className="c">S.No</th><th>Product / flavour</th>{tax && <th>HSN</th>}
+                <th className="r">Sent</th><th className="r">Taken</th><th className="r">Not taken</th><th>Unit</th><th className="r">Rate (₹)</th>
+                {lineDiscounts && <th className="r">Disc %</th>}{tax && <th className="r">GST %</th>}<th className="r">Amount (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((l, i) => (
+                <tr key={l.position}>
+                  <td className="c">{i + 1}</td><td>{l.name}</td>{tax && <td>{l.hsn}</td>}
+                  <td className="r">{qty(l.sent)}</td><td className="r">{qty(l.taken)}</td><td className="r"><b>{qty(l.quantity)}</b></td>
+                  <td>{l.unit}</td><td className="r">{amount(l.rate)}</td>
+                  {lineDiscounts && <td className="r">{Number(l.discount_pct) > 0 ? `${qty(l.discount_pct)}%` : '—'}</td>}
+                  {tax && <td className="r">{qty(l.gst_rate)}%</td>}<td className="r">{amount(l.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <div className="doc-bottom">
+            <div className="doc-words">
+              <b>Amount in words</b>{cn.total_words}
+              <div style={{ marginTop: '3mm' }}>
+                Invoice {cn.invoice_number}: {rupees(cn.invoice_total)}<br />
+                Less this credit note: {rupees(cn.total)}<br />
+                <b>Bill for what was taken: {rupees(Number(cn.invoice_total) - Number(cn.total))}</b>
+              </div>
+            </div>
+            <div className="doc-totals">
+              <span>Goods not taken</span><span>{amount(cn.subtotal)}</span>
+              {Number(cn.discount) !== 0 && <><span>Less their share of the discount</span><span>− {amount(cn.discount)}</span></>}
+              {Number(cn.freight) !== 0 && <><span>Freight / transport</span><span>{amount(cn.freight)}</span></>}
+              {tax && <><span>Taxable value</span><span>{amount(cn.taxable_value)}</span></>}
+              {tax && cn.intra_state && <><span>CGST</span><span>{amount(cn.cgst)}</span><span>SGST</span><span>{amount(cn.sgst)}</span></>}
+              {tax && !cn.intra_state && <><span>IGST</span><span>{amount(cn.igst)}</span></>}
+              {roundOff !== 0 && <><span>Round off</span><span>{roundOff > 0 ? '+' : '−'} {amount(Math.abs(roundOff))}</span></>}
+              <span className="grand">Credit total</span><span className="grand">{rupees(cn.total)}</span>
+            </div>
+          </div>
+
+          <footer className="doc-foot inv-foot">
+            <div className="doc-sign receiver"><div className="line">Receiver’s signature</div></div>
+            <div className="doc-thanks">The goods not taken came back with our driver.</div>
+            <div className="doc-sign"><div className="line">For {cn.seller.name}<br />Authorised signatory</div></div>
           </footer>
         </section>
       ))}
@@ -370,12 +463,28 @@ export function DeliverySheetDoc({ data }) {
               <td /><td /><td />
               <td /><td />
             </tr>
+            {d.extra && <>
+              {/* van stock (17 Dec 2026): mix with no buyer yet, and the load for whoever loads the van */}
+              <tr className="sheet-extra">
+                <td /><td>Extra on van (no buyer yet){d.extra.cans ? `  ·  ${d.extra.cans} can${d.extra.cans === 1 ? '' : 's'}` : ''}</td>
+                {cols.map((c) => <td key={c.product} className="c">{d.extra.qty[c.product] || ''}</td>)}
+                {d.has_other && <td className="small">{d.extra.other}</td>}
+                <td /><td /><td /><td /><td />
+              </tr>
+              <tr className="sheet-total">
+                <td /><td><b>Load</b>  ·  orders + extra{d.load.cans ? `  ·  ${d.load.cans} full can${d.load.cans === 1 ? '' : 's'}` : ''}</td>
+                {cols.map((c) => <td key={c.product} className="c"><b>{d.load.qty[c.product] || ''}</b></td>)}
+                {d.has_other && <td />}
+                <td /><td /><td /><td /><td />
+              </tr>
+            </>}
           </tfoot>
         </table>
         <footer className="doc-foot sheet-foot">
           <div>
             <div className="sheet-cash">Cash ₹ ____________   UPI ₹ ____________   Total collected ₹ ____________</div>
             <div className="sheet-cash">Signed challans back ______ / {d.rows.length}</div>
+            {d.extra && <div className="sheet-cash">Extra given from the van (customer · litres) ________________________________</div>}
           </div>
           <div className="row" style={{ gap: '8mm' }}>
             <div className="doc-sign"><div className="line">Driver</div></div>

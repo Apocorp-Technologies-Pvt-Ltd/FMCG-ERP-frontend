@@ -266,7 +266,9 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 .line-sub { font-size: 12px; color: var(--muted); }
 .line-amount { font-weight: 700; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
 .line-controls { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.stepper { display: inline-flex; align-items: stretch; border: 1.5px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+/* never squeezed: beside long text a flex row would shrink it and cut the + button off */
+.stepper { display: inline-flex; flex-shrink: 0; align-items: stretch; border: 1.5px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.stepper > * { flex-shrink: 0; }
 .stepper button { width: 40px; border: none; background: var(--page); color: var(--primary); font-size: 19px; font-weight: 600; line-height: 1; display: flex; align-items: center; justify-content: center; }
 .stepper button:active { background: var(--line); }
 .stepper button:disabled { color: var(--faint); cursor: not-allowed; }
@@ -497,4 +499,67 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
   .inv-preview-meta { display: none; }
   .inv-preview-pages { padding: 12px 8px 24px; }
   .inv-preview .doc-page, .inv-preview .doc.paper-A5 .doc-page { padding: 4mm; min-height: auto; }
+}
+
+/* a short delivery: what the customer took, why, and the bill that follows (components/ShortFields.jsx) */
+/* three numbered questions, one under the other, then the bill */
+.short-fields { display: flex; flex-direction: column; gap: 16px; padding: 14px 16px;
+  background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; }
+.short-step { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.short-q { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.short-n { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex-shrink: 0;
+  border-radius: 50%; background: #f59e0b; color: #fff; font-size: 11.5px; font-weight: 700; }
+/* 1: item · sent · customer took · comes back */
+.short-lines { display: flex; flex-direction: column; gap: 4px; max-width: 560px; padding-left: 28px; }
+.short-line { display: grid; grid-template-columns: minmax(0, 1fr) 64px 130px 92px; align-items: center; gap: 10px; font-size: 13px; }
+.short-head { font-size: 11px; font-weight: 600; color: var(--muted); }
+.short-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.short-took { display: inline-flex; align-items: center; gap: 6px; }
+.short-fields input.short-qty { width: 84px; max-width: none; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.short-fields input.short-qty[aria-invalid='true'] { border-color: #fca5a5; background: var(--red-soft); }
+.short-back { color: var(--faint); }
+.short-line.is-short .short-name, .short-line.is-short .short-back { color: var(--amber); font-weight: 700; }
+/* 2: why */
+.short-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 28px; }
+.short-fields input.short-note { max-width: 420px; margin-left: 28px; width: calc(100% - 28px); }
+/* 3: what came back — a question on the left, its answer on the right */
+.short-asks { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 10px 16px; padding-left: 28px; }
+.short-ask { font-size: 13px; color: var(--label); }
+.short-asks .segmented { justify-self: start; background: #fff; }
+.short-asks .segmented button[aria-pressed='true'] { background: var(--primary); color: #fff; }
+.short-cans { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 12.5px; }
+/* the bill, or the one thing still to do */
+.short-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; font-size: 13.5px; border-top: 1px dashed #fcd34d; padding-top: 10px; }
+.short-sum s { color: var(--muted); }
+.short-sum.is-todo { color: #92400e; font-weight: 600; }
+.short-sum.is-error { color: var(--red); font-weight: 600; }
+@media (max-width: 600px) {
+  .short-fields { padding: 12px; }
+  .short-lines, .short-chips, .short-asks { padding-left: 0; }
+  .short-fields input.short-note { margin-left: 0; width: 100%; }
+  .short-line { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; }
+  .short-head > span { white-space: normal; line-height: 1.2; }
+  .short-name { white-space: normal; overflow-wrap: anywhere; }
+  .short-fields input.short-qty { width: 64px; }
+  .short-asks { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .short-asks .short-ask:not(:first-child) { margin-top: 8px; }
+  /* the two answers side by side, each half the width */
+  .short-asks .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); justify-self: stretch; }
+  .short-asks .segmented button { white-space: normal; line-height: 1.2; }
+}
+.results-table tr.short-row > td { padding-top: 0; }
+.badge-short { background: #fef3c7; color: #92400e; }
+
+/* van stock (17 Dec 2026): extra on the van, extra given from it, the van count */
+.van-lines { display: grid; gap: 8px; }
+.van-line { display: grid; grid-template-columns: minmax(160px, 1fr) 120px minmax(90px, auto) auto; align-items: center; gap: 8px; }
+.van-line .van-note { font-size: 12.5px; color: var(--muted, #64748b); }
+.van-line .van-note.field-error { margin: 0; }
+.van-qty { display: flex; align-items: center; gap: 6px; }
+.van-qty .input { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.van-qty span { font-size: 12.5px; color: var(--muted, #64748b); }
+.count-table td { vertical-align: middle; }
+@media (max-width: 640px) {
+  .van-line { grid-template-columns: 1fr 110px; }
+  .van-line .van-note { grid-column: 1; }
 }

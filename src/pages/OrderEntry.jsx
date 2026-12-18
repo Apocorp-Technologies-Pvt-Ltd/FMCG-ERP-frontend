@@ -4,7 +4,7 @@
 // changed with − / +, like the empties; the deposit follows the cans.
 // Laptop: Enter in the product search adds the first match, Ctrl+S saves. Tablet: big tiles, number keypads.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom'
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../app/auth'
 import Icon from '../app/icons'
 import { usePrinter } from '../app/printing'
@@ -13,10 +13,11 @@ import CustomerPicker from '../components/CustomerPicker'
 import { SplitPaymentFields, blankLine, filledLines, linesTotal, useReceivers } from '../components/OrderActions'
 import { get, patch, post } from '../lib/api'
 import { amountInWords, computeTotals } from '../lib/calc'
-import { CAN_LITRES, cansFor, depositText, inCans, orderDeposit, packsText } from '../lib/cans'
+import { CAN_LITRES, cansFor, cansText, depositText, inCans, orderDeposit, packsText } from '../lib/cans'
 import { amount, decimalInput, isoToday, num, qty, rupees } from '../lib/format'
 
 const REMARK_CHIPS = ['Deliver before 11 am', 'Call before reaching', 'Collect cash on delivery']
+const TYPES = ['delivery', 'pickup']   // SalesOrder.delivery_type: our delivery, customer pickup
 const round3 = (n) => Math.round(n * 1000) / 1000
 const money = (n) => (Math.round(n * 100) / 100).toFixed(2)
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -41,7 +42,7 @@ function RateNote({ line, pct }) {
   )
 }
 
-/** The returnable-cans box. Full cans start at what the items need (each flavour in its own 10-litre cans) and can be
+/** The returnable-cans box. Full cans start at what the items need (each flavour's 10 L and 5 L cans) and can be
  *  changed with − / +. Every empty can brought back gives its deposit back — whichever order it went out with, even one
  *  from before the system — so the deposit is simply (full out − empties back) × ₹ a can. */
 function CansBox({ customer, cansOut, setCansOut, autoOut, typed, back, setBack, deposit, perCan, perFlavour, counted }) {
@@ -61,7 +62,7 @@ function CansBox({ customer, cansOut, setCansOut, autoOut, typed, back, setBack,
             {typed && cansOut !== autoOut
               ? <>set by hand · the items need {autoOut}{' '}
                 <button type="button" className="link" onClick={() => setCansOut(null)}>Use {autoOut}</button></>
-              : perFlavour.length ? perFlavour.join(' · ') : 'each flavour in its own 10-litre cans'}
+              : perFlavour.length ? perFlavour.join(' · ') : '10 L and 5 L cans, one can each · 1 L packs need no can'}
           </small>
         </b>
         <Counter label="full cans out" value={cansOut} max={999} onChange={setCansOut} />
@@ -89,6 +90,9 @@ function CansBox({ customer, cansOut, setCansOut, autoOut, typed, back, setBack,
 export default function OrderEntry() {
   const { id } = useParams()
   const editing = !!id
+  // Home's "Our delivery" / "Customer pickup" buttons open a new order with that delivery type already chosen
+  const [params] = useSearchParams()
+  const askedType = !editing && TYPES.includes(params.get('type')) ? params.get('type') : null
   const navigate = useNavigate()
   const toast = useToast()
   const printer = usePrinter()
@@ -104,7 +108,7 @@ export default function OrderEntry() {
   const [customer, setCustomer] = useState(null)
   const [addressId, setAddressId] = useState('')
   const [lines, setLines] = useState([])
-  const [details, setDetails] = useState({ required_date: isoToday(), delivery_type: 'delivery', remarks: '', discount: '', freight: '',
+  const [details, setDetails] = useState({ required_date: isoToday(), delivery_type: askedType || 'delivery', remarks: '', discount: '', freight: '',
     po_number: '', order_date: isoToday() })
   const [back, setBack] = useState(0)
   const [backTouched, setBackTouched] = useState(false)
@@ -113,6 +117,7 @@ export default function OrderEntry() {
   const [account, setAccount] = useState(null)   // the customer's cans + deposit, from the server (this order left out)
   const [accountError, setAccountError] = useState(null)
   const [picking, setPicking] = useState(null)   // a customer chosen from the search, while their details load
+  const pickingRef = useRef(null)                // the same, for the picker's callback (it runs after the details load)
   const [rates, setRates] = useState({})
   const [ratesFor, setRatesFor] = useState(null) // the customer whose agreed rates are loaded
   const [products, setProducts] = useState(null)
@@ -132,6 +137,11 @@ export default function OrderEntry() {
   useEffect(() => {
     get('/products/?active=1').then(setProducts).catch(setLoadError)
   }, [])
+
+  // the other Home button pressed while this page is open: switch to that delivery type
+  useEffect(() => {
+    if (askedType) setDetails((d) => (d.delivery_type === askedType ? d : { ...d, delivery_type: askedType }))
+  }, [askedType])
 
   useEffect(() => {
     if (!editing) return
@@ -185,11 +195,19 @@ export default function OrderEntry() {
   // the customer's details, rates and cans must be in before saving (else the usual rate or no cans could be saved)
   const loadingCustomer = !!picking || (!!customer && (ratesFor !== customer.id || (account === null && !accountError)))
 
+  // a customer tapped in the search: from now on the empties follow the full cans again. Done when they are tapped,
+  // not when their details arrive: the screen can be used while they load, and empties typed then must stay.
+  const startPicking = (row) => {
+    pickingRef.current = row
+    setPicking(row)
+    if (row) setBackTouched(false)
+  }
+
   const pickCustomer = (c) => {
     setCustomer(c)
     const def = c?.addresses?.find((a) => a.is_default && a.is_active) || c?.addresses?.find((a) => a.is_active)
     setAddressId(def ? String(def.id) : '')
-    setBackTouched(false)
+    if (!pickingRef.current) setBackTouched(false)   // "Change", or a customer just added (no loading in between)
     touch()
     if (c) setTimeout(() => filterRef.current?.focus({ preventScroll: true }), 50)
   }
@@ -208,11 +226,11 @@ export default function OrderEntry() {
     ? { subtotal: order.subtotal, discount: order.discount, freight: order.freight, tax: order.tax_total, roundOff: order.round_off, total: order.total }
     : totals
 
-  // ── cans: each flavour in its own 10-litre cans; what the customer holds; deposit (same rules as the server) ──
+  // ── cans: each flavour's 10 L and 5 L packs are cans (1 L packs are not); what the customer holds; deposit (same rules as the server) ──
   const canLines = lines.filter((l) => inCans(productOf(l)) && num(l.quantity) > 0)
   const autoOut = canLines.reduce((s, l) => s + cansFor(l.quantity), 0)
   const cansOut = counted ? order.cans_out : outTyped ?? autoOut
-  const perFlavour = canLines.map((l) => `${l.name} ${plural(cansFor(l.quantity), 'can')}`)
+  const perFlavour = canLines.map((l) => `${l.name} ${cansText(cansFor(l.quantity))}`)
   // num(): a missing figure counts as 0, never NaN (e.g. an out-of-date server that does not send it)
   const deposit = counted ? num(order.deposit) : orderDeposit(cansOut, back, perCan)
   const toCollect = num(shown.total) + deposit
@@ -367,7 +385,7 @@ export default function OrderEntry() {
       <div className="order-layout">
         <div className="stack" style={{ gap: 16 }}>
           <Card title="Customer">
-            <CustomerPicker value={customer} onChange={pickCustomer} onPicking={setPicking} disabled={locked} />
+            <CustomerPicker value={customer} onChange={pickCustomer} onPicking={startPicking} disabled={locked} />
             {customer && account && <BalanceNote account={account} name={customer.name} style={{ marginTop: 10 }} />}
             {customer && accountError && (
               <div style={{ marginTop: 10 }}>
@@ -433,7 +451,7 @@ export default function OrderEntry() {
                         <div className="line-name">{l.name}</div>
                         <div className="line-sub">{qty(l.quantity || 0)} {l.unit} × {rupees(l.rate || 0)}</div>
                         {canLine && num(l.quantity) > 0 && Number.isInteger(num(l.quantity)) && (
-                          <div className="line-sub">{plural(cansFor(l.quantity), 'can')} · packs {packsText(l.quantity)}</div>
+                          <div className="line-sub">{cansText(cansFor(l.quantity))} · packs {packsText(l.quantity)}</div>
                         )}
                         {canLine && !Number.isInteger(num(l.quantity)) && <div className="rate-warn">Whole litres only</div>}
                         {off > 0 && <div className="line-sub">Discount {qty(l.discountPct)}% · − {rupees(totals.lineDiscounts[index] || 0)}</div>}
@@ -500,7 +518,7 @@ export default function OrderEntry() {
             )}
           </Card>
 
-          <Card title="Returnable cans" sub={`each flavour in its own 10-litre cans${perCan ? ` · deposit ₹${perCan} a can` : ''}`}>
+          <Card title="Returnable cans" sub={`10 L and 5 L cans, one can each · 1 L packs need no can${perCan ? ` · deposit ₹${perCan} a can` : ''}`}>
             <CansBox customer={customer} cansOut={cansOut} autoOut={autoOut} typed={outTyped !== null}
               back={back} deposit={deposit} perCan={perCan} perFlavour={perFlavour} counted={counted}
               setCansOut={(v) => { setOutTyped(v === null || v === autoOut ? null : v); touch() }}

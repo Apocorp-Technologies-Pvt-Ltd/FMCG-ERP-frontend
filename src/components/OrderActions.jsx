@@ -12,6 +12,8 @@ import { BalanceNote, Button, Check, Counter, ErrorNote, Field, Input, Loading, 
 import { get, post } from '../lib/api'
 import { depositText, orderDeposit } from '../lib/cans'
 import { decimalInput, digits, localDateTime, num, rupees } from '../lib/format'
+import { blankShort, shortBody, workOutShort } from '../lib/short'
+import ShortFields from './ShortFields'
 
 const LAST = 'ss.lastTrip'
 /** The driver and vehicle used last time (pre-chosen next time). */
@@ -33,23 +35,26 @@ export const signedDecimal = (v) => {
 }
 
 /** The customer's account now (cans counted, deposit, and what they owe in all).
- *  null while loading, false if it could not be read. */
-function useCustomerCans(customerId) {
+ *  null while loading, false if it could not be read. `version`: read again when it changes (the order was saved —
+ *  delivered, delivered short, paid — so what the customer owes has changed). */
+function useCustomerCans(customerId, version = '') {
   const [account, setAccount] = useState(null)
   useEffect(() => {
     if (!customerId) return undefined
     let alive = true
     get(`/customers/${customerId}/cans/`).then((a) => { if (alive) setAccount(a) }).catch(() => { if (alive) setAccount(false) })
     return () => { alive = false }
-  }, [customerId])
+  }, [customerId, version])
   return account
 }
 
-/** What the order will owe once its cans are counted with `back` empties: deposit worked out again, then the balance. */
-function useSettlement(order, back) {
+/** What the order will owe once its cans are counted with `back` empties: deposit worked out again, then the balance.
+ *  `short`: a short delivery worked out (lib/short.js) — fewer full cans, and the credit note off the bill. */
+function useSettlement(order, back, short = null) {
   const { company } = useAuth()
-  const deposit = orderDeposit(order.cans_out || 0, back, num(company?.can_deposit))
-  return { deposit, due: Math.max(0, rawDue(order) - num(order.deposit) + deposit) }
+  const deposit = orderDeposit(short ? short.cansLeft : (order.cans_out || 0), back, num(company?.can_deposit))
+  const credit = short && !short.problem ? short.credit : 0
+  return { deposit, due: Math.max(0, rawDue(order) - credit - num(order.deposit) + deposit) }
 }
 
 /** The most that may be taken with this order: what it owes (`orderDue`) plus what the customer owes on their other
@@ -96,6 +101,24 @@ export function useReceivers() {
   return list
 }
 
+const isOwner = (r) => !!r && (r.owner ?? /\(Owner\)$/.test(r.label || ''))   // `owner` from the server; the label for an older one
+/** Who UPI, bank and cheque money goes to unless someone picks another: the owner — it goes into the business's
+ *  account (18 Dec 2026). A login that is an owner keeps their own name. */
+export function onlineReceiver(receivers, cashBy) {
+  const list = receivers || []
+  if (isOwner(list.find((r) => r.value === cashBy))) return cashBy
+  return list.find(isOwner)?.value ?? cashBy
+}
+/** A payment with its "Paid by" changed. Cash stays with whoever took it (the login, or the driver on a trip); any
+ *  other mode moves "Received by / sent to" to the owner — unless that was picked by hand, which is then kept. */
+export function withMode(pay, mode, receivers) {
+  if (pay.picked) return { ...pay, mode }
+  const cashBy = pay.cashBy ?? (pay.mode === 'cash' ? pay.received_by : '')
+  return { ...pay, mode, cashBy, received_by: mode === 'cash' ? cashBy : onlineReceiver(receivers, cashBy) }
+}
+/** "Received by / sent to" chosen in the list: from now on it no longer follows "Paid by". */
+export const pickReceiver = (pay, received_by) => ({ ...pay, received_by, picked: true })
+
 function Money({ label, value, onChange, hint, required, error }) {
   return (
     <Field label={label} hint={hint} required={required} error={error}>
@@ -117,9 +140,9 @@ export function PaymentFields({ value, onChange, receivers, amountLabel = 'Amoun
       <Money label={amountLabel} value={value.amount} onChange={(v) => set('amount', v)} hint={limitHint}
         error={max === undefined ? null : overLimit(value.amount, max)} />
       <Field label="Paid by">
-        <Segmented ariaLabel="Paid by" value={value.mode} onChange={(v) => set('mode', v)} options={MODES} />
+        <Segmented ariaLabel="Paid by" value={value.mode} onChange={(v) => onChange(withMode(value, v, receivers))} options={MODES} />
       </Field>
-      <Select label="Received by / sent to" value={value.received_by} onChange={(e) => set('received_by', e.target.value)}
+      <Select label="Received by / sent to" value={value.received_by} onChange={(e) => onChange(pickReceiver(value, e.target.value))}
         options={receivers || []} hint={value.mode === 'cash' ? 'Who has the cash now?' : 'Whose account / GPay did the money go into?'} />
       {value.mode !== 'cash'
         ? <Input label={value.mode === 'cheque' ? 'Cheque number' : 'UPI / transaction reference (optional)'} value={value.reference} maxLength={60}
@@ -131,7 +154,12 @@ export function PaymentFields({ value, onChange, receivers, amountLabel = 'Amoun
 
 /** One blank split-payment line. The money can be in cash, online, or sent to a staff member's account (the receiver
  *  dropdown lists the owner, counter staff, drivers and staff members). */
-export const blankLine = (received_by) => ({ amount: '', mode: 'cash', received_by, reference: '', note: '' })
+export const blankLine = (received_by) => ({ amount: '', mode: 'cash', received_by, cashBy: received_by, reference: '', note: '' })
+/** The line "Add another payment" adds: cash, with whoever takes the cash on the lines above. */
+export const nextLine = (lines, receivers) => {
+  const last = lines[lines.length - 1]
+  return blankLine(last?.cashBy || (last?.mode === 'cash' ? last.received_by : '') || lines[0]?.received_by || (receivers?.[0]?.value ?? ''))
+}
 export const linesTotal = (lines) => lines.reduce((s, l) => s + num(l.amount), 0)
 /** Payment lines ready to send: only the ones with an amount, trimmed to what the server takes. */
 export const filledLines = (lines) => lines.filter((l) => num(l.amount) > 0)
@@ -151,7 +179,7 @@ export const linesReady = (lines, max) => {
 export function SplitPaymentFields({ lines, setLines, receivers, due, most, firstRef }) {
   const cap = most ?? due
   const setLine = (i, changes) => setLines(lines.map((l, j) => (j === i ? { ...l, ...changes } : l)))
-  const addLine = () => setLines([...lines, blankLine(lines[lines.length - 1]?.received_by || (receivers?.[0]?.value ?? ''))])
+  const addLine = () => setLines([...lines, nextLine(lines, receivers)])
   const removeLine = (i) => setLines(lines.filter((_, j) => j !== i))
   const total = linesTotal(lines)
   const over = cents(total) > cents(cap)
@@ -171,14 +199,14 @@ export function SplitPaymentFields({ lines, setLines, receivers, due, most, firs
               error={i === 0 && over ? overLimit(total, cap) : null}>
               <div className="input-prefix"><span>₹</span>
                 <input ref={i === 0 ? firstRef : undefined} className="input" inputMode="decimal" value={l.amount} placeholder="0"
-                  aria-label={`Amount ${i + 1}`} onChange={(e) => setLine(i, { amount: decimalInput(e.target.value, 2) })}
+                  aria-label={many ? `Amount ${i + 1}` : 'Amount received'} onChange={(e) => setLine(i, { amount: decimalInput(e.target.value, 2) })}
                   onFocus={(e) => e.target.select()} />
               </div>
             </Field>
             <Field label="Paid by">
-              <Segmented ariaLabel="Paid by" value={l.mode} onChange={(v) => setLine(i, { mode: v })} options={MODES} />
+              <Segmented ariaLabel="Paid by" value={l.mode} onChange={(v) => setLines(lines.map((x, j) => (j === i ? withMode(x, v, receivers) : x)))} options={MODES} />
             </Field>
-            <Select label="Received by / sent to" value={l.received_by} onChange={(e) => setLine(i, { received_by: e.target.value })}
+            <Select label="Received by / sent to" value={l.received_by} onChange={(e) => setLines(lines.map((x, j) => (j === i ? pickReceiver(x, e.target.value) : x)))}
               options={receivers || []} hint={l.mode === 'cash' ? 'Who has the cash now?' : 'Whose account / GPay did the money go into?'} />
             {l.mode !== 'cash'
               ? <Input label={l.mode === 'cheque' ? 'Cheque number' : 'UPI / transaction reference (optional)'} value={l.reference} maxLength={60}
@@ -210,7 +238,7 @@ export function PaymentForm({ order, onDone, amountRef }) {
   const toast = useToast()
   const { user } = useAuth()
   const receivers = useReceivers()
-  const account = useCustomerCans(order.customer?.id ?? order.customer)
+  const account = useCustomerCans(order.customer?.id ?? order.customer, `${order.updated_at}|${order.total}|${order.due}`)
   const due = dueOf(order)
   const [lines, setLines] = useState([blankLine(`user:${user.id}`)])
   const [busy, setBusy] = useState(false)
@@ -400,27 +428,34 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
   const receivers = useReceivers()
   const due = dueOf(order)
   const account = useCustomerCans(order.customer?.id ?? order.customer)
-  const [outcome, setOutcome] = useState(null)
+  const [outcome, setOutcome] = useState(null)      // delivered, short (delivered, the customer took less) or failed
   const [f, setF] = useState({ received_by: trip?.drop?.receiver_name || '', at: localDateTime(), signed: true, back: order.cans_returned || 0,
     reason: '', note: '' })
+  const mayShort = !!(order.can?.record_short && order.short_form)
+  const [short, setShort] = useState(() => blankShort(order.short_form))
+  const worked = outcome === 'short' ? workOutShort(order.short_form, short, order.cans_out) : null
+  const delivered = outcome === 'delivered' || outcome === 'short'
   const [pay, setPay] = useState({ amount: trip?.cash_to_collect ? num(trip.cash_to_collect).toFixed(2) : '', mode: 'cash',
     received_by: trip?.driver ? `driver:${trip.driver}` : '', reference: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
-  const settle = useSettlement(order, f.back)
+  const settle = useSettlement(order, f.back, worked)
   const most = mostFor(order, account || null, settle.due)
 
   const submit = async () => {
     setBusy(true)
     setError(null)
-    const body = outcome === 'delivered'
+    const body = delivered
       ? { delivered: true, received_by: f.received_by, delivered_at: new Date(f.at).toISOString(), signed_challan_received: f.signed,
-        cans_returned: f.back, payment: mayPay && num(pay.amount) > 0 ? pay : null }
+        cans_returned: f.back, payment: mayPay && num(pay.amount) > 0 ? pay : null,
+        ...(outcome === 'short' ? { short: shortBody(short) } : {}) }
       : { delivered: false, fail_reason: f.reason, fail_note: f.note }
     try {
       const updated = await post(`/orders/${order.id}/delivery/`, body)
-      toast(outcome === 'delivered' ? `${updated.number} delivered.` : `${updated.number} marked not delivered.`)
+      const note = outcome === 'short' ? updated.credit_notes?.find((n) => n.status === 'active') : null
+      toast(note ? `${updated.number} delivered short · credit note ${note.number} for ${rupees(note.total)}.`
+        : delivered ? `${updated.number} delivered.` : `${updated.number} marked not delivered.`)
       onDone(updated)
     } catch (e) {
       setError(e)
@@ -428,8 +463,8 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
     }
   }
 
-  const ready = outcome === 'delivered'
-    ? f.received_by.trim() && f.at && account !== null
+  const ready = delivered
+    ? f.received_by.trim() && f.at && account !== null && !(worked && worked.problem)
       && (!mayPay || (!overLimit(pay.amount, most) && (!(num(pay.amount) > 0) || pay.received_by)))
     : outcome === 'failed' ? f.reason && (f.reason !== 'other' || f.note.trim()) : false
   return (
@@ -438,20 +473,27 @@ export function DeliveryModal({ order, trip, onDone, onClose }) {
       <Button kind={outcome === 'failed' ? 'danger' : 'success'} busy={busy} disabled={!ready} onClick={submit}>Save result</Button>
     </>}>
       <div className="stack" style={{ gap: 18 }}>
-        <div className="choice-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="choice-grid" style={{ gridTemplateColumns: mayShort ? '1fr 1fr 1fr' : '1fr 1fr' }}>
           <button type="button" className="choice" aria-pressed={outcome === 'delivered'} onClick={() => setOutcome('delivered')}>
             <b style={{ color: 'var(--green)' }}><Icon name="check" size={15} /> Delivered</b><span>Signed challan came back</span>
           </button>
+          {mayShort && (
+            <button type="button" className="choice" aria-pressed={outcome === 'short'} onClick={() => setOutcome('short')}>
+              <b style={{ color: '#b45309' }}><Icon name="check" size={15} /> Delivered – short</b><span>The customer took less · credit note</span>
+            </button>
+          )}
           <button type="button" className="choice" aria-pressed={outcome === 'failed'} onClick={() => setOutcome('failed')}>
             <b style={{ color: 'var(--red)' }}><Icon name="x" size={15} /> Not delivered</b><span>Goods came back</span>
           </button>
         </div>
-        {outcome === 'delivered' && <>
+        {delivered && <>
           <Owes account={account} />
+          {worked && <ShortFields short={short} onChange={setShort} worked={worked} cansOut={order.cans_out} mayAddOrder={can('sales.add_salesorder')} />}
           <div className="form-grid">
             <Input label="Received by" required value={f.received_by} onChange={(e) => set('received_by', e.target.value)} />
             <Input label="Delivered at" type="datetime-local" value={f.at} max={localDateTime()} onChange={(e) => set('at', e.target.value)} />
-            <EmptiesField order={order} label="Empty cans the driver brought back" back={f.back} setBack={(v) => set('back', v)} settle={settle} />
+            <EmptiesField order={worked ? { ...order, cans_out: worked.cansLeft } : order} label="Empty cans the driver brought back"
+              back={f.back} setBack={(v) => set('back', v)} settle={settle} />
             <div style={{ alignSelf: 'center' }}><Check checked={f.signed} onChange={(v) => set('signed', v)}>Signed challan received</Check></div>
           </div>
           <div>
@@ -595,10 +637,10 @@ export function ReceivePaymentModal({ customer, dues, onDone, onClose }) {
             <Money label="Amount received" value={pay.amount} onChange={(v) => setPay((x) => ({ ...x, amount: v }))}
               hint="Type less for a part payment" error={tooMuch} />
             <Field label="Paid by">
-              <Segmented ariaLabel="Paid by" value={pay.mode} onChange={(v) => setPay((x) => ({ ...x, mode: v }))} options={MODES} />
+              <Segmented ariaLabel="Paid by" value={pay.mode} onChange={(v) => setPay((x) => withMode(x, v, receivers))} options={MODES} />
             </Field>
-            <Select label="Who received the money" value={pay.received_by} onChange={(e) => setPay((x) => ({ ...x, received_by: e.target.value }))}
-              options={receivers} hint={pay.mode === 'upi' ? 'Whose GPay / UPI did the money go into?' : 'Who has the cash now?'} />
+            <Select label="Who received the money" value={pay.received_by} onChange={(e) => setPay((x) => pickReceiver(x, e.target.value))}
+              options={receivers} hint={pay.mode !== 'cash' ? 'Whose account / GPay did the money go into?' : 'Who has the cash now?'} />
             {pay.mode !== 'cash'
               ? <Input label={pay.mode === 'cheque' ? 'Cheque number' : 'UPI / transaction reference (optional)'} value={pay.reference} maxLength={60}
                 onChange={(e) => setPay((x) => ({ ...x, reference: e.target.value }))} />

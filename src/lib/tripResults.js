@@ -3,20 +3,25 @@
 // first one leaves — their balance, and the bills the first line's money has already paid. Same rules as the server
 // (ledger.services):
 //   Deposit: ₹ per can × full cans out − ₹ per can × empties back (any empty can, old ones too).
+//   Short (the customer took less, 17 Dec 2026): the bill comes down by the credit note and the cans of what came back
+//   come off (lib/short.js), before the money is counted.
 //   Money: never more than the customer owes in all (or this order's balance, if more); it pays this order first,
 //   then the customer's oldest unpaid bills that are not on this trip (the line's old balance), and only then the
 //   customer's other orders on this trip, in line order (each has its own line on the sheet; 16 Dec 2026).
 // All money is worked in paise (whole numbers), so no rupee figure picks up a rounding error.
 import { orderDeposit } from './cans'
 import { num, rupees } from './format'
+import { workOutShort } from './short'
 
 const paise = (v) => Math.round(num(v) * 100)
 
 /** What a stop's money lines add up to, in paise (`lines`: [{ amount, … }], one per way it was paid). */
 export const linesPaise = (lines) => (lines || []).reduce((s, l) => s + paise(l.amount), 0)
 
-/** stops: the trip's stops still out, in stop order (each with `now`, the figures when the page loaded).
- *  rows: { [stop id]: { result: '' | 'delivered' | 'failed', back, lines: [{ amount, mode, … }], fail_reason, fail_note } }.
+/** stops: the trip's stops still out, in stop order (each with `now`, the figures when the page loaded, and
+ *  `short_form`, the invoice's figures for a short delivery).
+ *  rows: { [stop id]: { result: '' | 'delivered' | 'short' | 'failed', back, lines: [{ amount, mode, … }], fail_reason,
+ *  fail_note, short (lib/short.js blankShort) } }.
  *  bills: { [customer id]: [{ order, balance }] }, each customer's bills, oldest first (from the server).
  *  tripLines: every line of the trip in line order, recorded or not: [{ order (id), stop_no, number }].
  *  Returns { [stop id]: { deposit, after, orderDue, most, left, forLines, problem } } —
@@ -49,13 +54,19 @@ export function workOutResults(stops, rows, { perCan, mayPay, bills = {}, tripLi
       else if (row.fail_reason === 'other' && !String(row.fail_note || '').trim()) line.problem = 'Write what happened.'
       continue
     }
-    if (row.result !== 'delivered') continue             // left blank: stays out, not sent
+    if (row.result !== 'delivered' && row.result !== 'short') continue     // left blank: stays out, not sent
 
     const name = stop.customer.name
+    // short: fewer full cans, and the credit note off the bill
+    const short = row.result === 'short' ? workOutShort(stop.short_form, row.short, stop.cans_out) : null
+    line.short = short
+    if (short?.problem) line.problem = short.problem
     // the deposit follows the empties really brought back
-    const deposit = paise(orderDeposit(stop.cans_out, row.back, num(perCan)))
+    const deposit = paise(orderDeposit(short ? short.cansLeft : stop.cans_out, row.back, num(perCan)))
     line.deposit = deposit / 100
-    const change = deposit - paise(stop.now.deposit)
+    // the credit comes off as soon as the litres can be worked out (0 until then), so the money shown does not jump
+    // when the reason is picked
+    const change = deposit - paise(stop.now.deposit) - (short ? paise(short.credit) : 0)
     let bill = c.bills.find((b) => b.order === stop.order.id)
     if (!bill) {                                         // never expected: the server lists every order on the trip
       bill = { order: stop.order.id, balance: paise(stop.now.order_balance) }

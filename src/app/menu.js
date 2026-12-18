@@ -4,7 +4,8 @@
 export const anyReport = (can) => REPORT_PERMS.some(can)
 export const REPORT_PERMS = ['reports.view_daily_sales', 'reports.view_sales_by_customer', 'reports.view_sales_by_product',
   'reports.view_delivery_status', 'reports.view_payments_report', 'reports.view_cans_report', 'reports.view_pending_payments',
-  'reports.view_dues', 'reports.view_cancelled_invoices', 'reports.view_invoice_register', 'reports.view_challan_register',
+  'reports.view_dues', 'reports.view_previous_balance', 'reports.view_cancelled_invoices', 'reports.view_credit_notes',
+  'reports.view_van_stock', 'reports.view_invoice_register', 'reports.view_challan_register',
   'reports.view_pending_orders', 'reports.view_price_lists', 'reports.view_expenses']
 export const EXPENSE_PERMS = ['ledger.add_expense', 'ledger.view_expense']
 

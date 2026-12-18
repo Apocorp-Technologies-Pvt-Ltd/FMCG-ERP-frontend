@@ -18,6 +18,10 @@ const ACTIONS = {
   money_handed_over: 'Received money from staff', credit_hold: 'Order over the credit limit (waiting)',
   credit_approved: 'Approved an order over the credit limit', credit_released: 'Order back within the credit limit',
   credit_limit_changed: 'Changed a credit limit', cans_set_by_hand: 'Typed the full cans of an order',
+  cans_recounted: 'Cans of an order worked out again (new can rule)',
+  short_delivery: 'Recorded a short delivery (credit note)',
+  van_extra_set: 'Changed the extra on a van', van_sale: 'Recorded extra given from the van (add-on order)',
+  trip_closed: 'Counted the van back and closed a trip',
   handover_voided: 'Cancelled a hand-over / pay-back', money_paid_back: 'Paid money back to staff', expense_added: 'Recorded an expense', expense_voided: 'Cancelled an expense',
   expense_category_added: 'Added an expense category', expense_category_changed: 'Changed an expense category',
 }
@@ -388,8 +392,8 @@ export default function Settings() {
           </Card>
           <Card title="Returnable cans">
             <div className="form-grid">
-              <Field label="One can holds" hint="Each flavour goes in its own cans; inside, packs of 10, 5 and 1 litre. 23 L = 3 cans (2 × 10 L + 3 × 1 L).">
-                <div className="input" style={{ display: 'flex', alignItems: 'center', background: 'var(--page)' }}>10 litres (fixed)</div>
+              <Field label="One can holds" hint="Each flavour in its own cans; 10 L and 5 L cans count as one can each, the 1–4 L left over go in 1 L packs with no can. 20 L = 2 cans, 15 L = 2 cans (10 + 5), 3 L = no can.">
+                <div className="input" style={{ display: 'flex', alignItems: 'center', background: 'var(--page)' }}>10 litres or 5 litres (fixed)</div>
               </Field>
               <Input label="Deposit per can (₹)" inputMode="decimal" value={f.can_deposit ?? ''} error={err('can_deposit')}
                 onChange={(e) => set('can_deposit', decimalInput(e.target.value, 2))}

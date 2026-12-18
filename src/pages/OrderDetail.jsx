@@ -8,7 +8,7 @@ import { BalanceNote, BannerButton, Button, Card, DataTable, ErrorNote, Loading,
 import { CollectModal, DeliveryModal, DispatchModal, PaymentForm } from '../components/OrderActions'
 import { download, get, post } from '../lib/api'
 import { amountInWords } from '../lib/calc'
-import { depositText } from '../lib/cans'
+import { cansText, depositText } from '../lib/cans'
 import { amount, day, dayTime, num, qty, rupees } from '../lib/format'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -130,7 +130,10 @@ export default function OrderDetail() {
 
   const can = order.can
   const invoice = order.invoices.find((i) => i.status === 'active')
+  const creditNote = (order.credit_notes || []).find((n) => n.status === 'active')    // a short delivery
+  const short = order.lines.some((l) => l.ordered_quantity !== null && l.ordered_quantity !== undefined)
   const openTrip = order.dispatches.find((d) => d.outcome === 'pending')
+  const fromVan = order.dispatches.find((d) => d.van_sale)            // extra given from the van (an add-on order)
   const done = (updated) => { if (updated) setData(updated); else reload(); setModal(null) }
   const due = num(order.due)
   const held = order.customer_account
@@ -153,19 +156,20 @@ export default function OrderDetail() {
     reload()
   })
   const printInvoice = (invoiceId) => run(`print-${invoiceId}`, async () => { await printer.invoice(invoiceId); reload() })
+  const printCreditNote = (noteId) => run(`cn-${noteId}`, async () => { await printer.creditNote(noteId); reload() })
   const printChallan = () => run('challan', () => printer.challan(order.id))
   const challanPdf = () => run('challan-pdf', () => download(`/orders/${order.id}/challan/pdf/`, `challan-${order.challan_number.replace(/[^\w-]+/g, '-')}.pdf`))
   const voidPayment = (p) => setModal({ kind: 'void', payment: p })
   const approve = () => run('approve', async () => {
     const updated = await post(`/orders/${order.id}/approve-credit/`)
     setData(updated)
-    toast(updated.approval === 'approved' ? 'Approved. The order can now be invoiced and dispatched.'
+    toast(updated.approval === 'approved' ? (fromVan ? 'Approved.' : 'Approved. The order can now be invoiced and dispatched.')
       : `${order.customer.name} is back within the credit limit, so nothing needed approval.`)
   })
 
   return (
     <div>
-      <PageHead compact back="/orders" eyebrow={`Order · ${order.status_label}`} title={order.number}
+      <PageHead compact back="/orders" eyebrow={`Order · ${order.status_label}${short ? ' – short' : ''}`} title={order.number}
         sub={<>{order.customer.name} · {day(order.order_date)} · {order.delivery_type_label}</>}
         actions={may('sales.add_salesorder') && <BannerButton icon="plus" onClick={() => navigate('/orders/new')}>New order</BannerButton>} />
 
@@ -203,7 +207,25 @@ export default function OrderDetail() {
         )}
       </Card>
 
-      {order.approval === 'awaiting' && order.status !== 'cancelled' && (
+      {fromVan && (
+        <div className="alert alert-info mt">
+          <Icon name="truck" size={16} />
+          <span>Extra given from the van on <Link className="code" to={`/dispatch/trips/${fromVan.trip}`}>{fromVan.trip_number}</Link>
+            {' '}(after line {fromVan.stop_no}), billed at {order.customer.name}&rsquo;s usual rate.</span>
+        </div>
+      )}
+      {order.approval === 'awaiting' && order.status !== 'cancelled' && fromVan && (
+        <div className="alert alert-warn mt" style={{ alignItems: 'center' }}>
+          <Icon name="alert" size={16} />
+          <span className="grow">
+            <b>Given from the van over the credit limit.</b> With it the credit in use for {order.customer.name} is
+            {' '}{rupees(order.exposure_seen)}; the limit is {rupees(order.credit_limit_seen)}. The goods are already with the
+            customer, so it is billed; {can.approve_credit ? 'approve it to show you have seen it' : 'it waits for the owner to see it'}.
+          </span>
+          {can.approve_credit && <Button kind="primary" icon="check" busy={busy === 'approve'} onClick={approve}>Approve</Button>}
+        </div>
+      )}
+      {order.approval === 'awaiting' && order.status !== 'cancelled' && !fromVan && (
         <div className="alert alert-warn mt" style={{ alignItems: 'center' }}>
           <Icon name="alert" size={16} />
           <span className="grow">
@@ -220,6 +242,26 @@ export default function OrderDetail() {
           <Icon name="info" size={16} />
           <span>Approved over the credit limit by <b>{order.approved_by_name}</b>{order.approved_at ? ` on ${dayTime(order.approved_at)}` : ''}
             {' '}(limit {rupees(order.credit_limit_seen)}, credit in use with this order {rupees(order.exposure_seen)}).</span>
+        </div>
+      )}
+
+      {creditNote && (
+        <div className="alert alert-warn mt" style={{ alignItems: 'center' }}>
+          <Icon name="alert" size={16} />
+          <span className="grow">
+            <b>Delivered short:</b> the customer took less ({creditNote.reason_label.toLowerCase()}{creditNote.note ? ` — ${creditNote.note}` : ''}).
+            {' '}Credit note <b>{creditNote.number}</b> gives back {rupees(creditNote.total)} on invoice {creditNote.invoice_number}; the bill is now {rupees(order.total)}.
+            {order.rest_orders?.length > 0 && <> The rest goes on {order.rest_orders.map((o, i) => (
+              <span key={o.id}>{i ? ', ' : ''}<Link className="code" to={`/orders/${o.id}`}>{o.number}</Link> ({o.status_label.toLowerCase()})</span>))}.</>}
+          </span>
+          {can.print_credit_note && <Button icon="print" busy={busy === `cn-${creditNote.id}`} onClick={() => printCreditNote(creditNote.id)}>
+            {creditNote.print_count ? 'Reprint credit note' : 'Print credit note'}</Button>}
+        </div>
+      )}
+      {order.rest_of && (
+        <div className="alert alert-info mt">
+          <Icon name="info" size={16} />
+          <span>The rest of <Link className="code" to={`/orders/${order.rest_of.id}`}>{order.rest_of.number}</Link>: the customer took less on that delivery.</span>
         </div>
       )}
 
@@ -264,7 +306,7 @@ export default function OrderDetail() {
 
       <div className="grid-2 mt">
         <Card title="Returnable cans" sub={order.cans_counted ? 'counted'
-          : `each flavour in its own 10-litre cans · counted when ${order.delivery_type === 'pickup' ? 'collected' : 'delivered'}`}>
+          : `10 L and 5 L cans, one can each · counted when ${order.delivery_type === 'pickup' ? 'collected' : 'delivered'}`}>
           <CansSummary order={order} held={held} />
         </Card>
       </div>
@@ -300,10 +342,12 @@ export default function OrderDetail() {
       <Card title="Items" pad={false} className="mt">
         <DataTable rows={order.lines} columns={[
           { key: 'product_name', label: 'Product / flavour', render: (l) => <span className="strong">{l.product_name}</span> },
-          { key: 'quantity', label: 'Qty', num: true, render: (l) => `${qty(l.quantity)} ${l.unit}` },
+          { key: 'quantity', label: 'Qty', num: true, render: (l) => (l.ordered_quantity !== null && l.ordered_quantity !== undefined
+            ? <>{qty(l.quantity)} {l.unit}<span className="sub" style={{ color: '#b45309' }}>took {qty(l.quantity)} of {qty(l.ordered_quantity)} sent</span></>
+            : `${qty(l.quantity)} ${l.unit}`) },
           ...(order.lines.some((l) => num(l.discount_pct) > 0)
             ? [{ key: 'discount_pct', label: 'Disc %', num: true, render: (l) => (num(l.discount_pct) > 0 ? `${qty(l.discount_pct)}%` : '—') }] : []),
-          { key: 'cans', label: 'Cans · packs', render: (l) => (l.cans ? <>{plural(l.cans, 'can')}<span className="sub">{l.packs}</span></> : '—') },
+          { key: 'cans', label: 'Cans · packs', render: (l) => (l.packs ? <>{cansText(l.cans)}<span className="sub">{l.packs}</span></> : '—') },
           { key: 'rate', label: 'Rate', num: true, render: (l) => <>{amount(l.rate)}{l.rate !== l.list_rate && <span className="sub">usual {amount(l.list_rate)}</span>}</> },
           { key: 'amount', label: 'Amount', num: true, render: (l) => amount(l.amount) },
         ]} footer={
@@ -322,6 +366,21 @@ export default function OrderDetail() {
             { key: 'cancel_reason', label: 'Reason', className: 'hide-md', render: (i) => i.cancel_reason || '—' },
             { key: 'total', label: 'Total', num: true, render: (i) => rupees(i.total) },
             { key: 'print', label: '', render: (i) => <Button size="sm" icon="print" busy={busy === `print-${i.id}`} onClick={() => printInvoice(i.id)}>{i.print_count ? 'Reprint' : 'Print'}</Button> },
+          ]} />
+        </Card>
+      )}
+
+      {order.credit_notes?.length > 0 && (
+        <Card title="Credit notes" sub="goods the customer did not take at the door" pad={false} className="mt">
+          <DataTable rows={order.credit_notes} rowClass={(n) => (n.status === 'cancelled' ? 'is-off' : '')} columns={[
+            { key: 'number', label: 'Credit note', render: (n) => <span className="code">{n.number}</span> },
+            { key: 'note_date', label: 'Date', render: (n) => day(n.note_date) },
+            { key: 'invoice_number', label: 'Against invoice', render: (n) => <span className="code">{n.invoice_number}</span> },
+            { key: 'reason_label', label: 'Why', render: (n) => <>{n.reason_label}<span className="sub">{[n.condition_label, n.rest_label].join(' · ')}</span></> },
+            { key: 'status', label: 'Status', render: (n) => <span className={`badge s-${n.status}`}>{n.status === 'active' ? 'Live' : 'Cancelled'}</span> },
+            { key: 'total', label: 'Credit', num: true, render: (n) => rupees(n.total) },
+            { key: 'print', label: '', render: (n) => (can.print_credit_note
+              ? <Button size="sm" icon="print" busy={busy === `cn-${n.id}`} onClick={() => printCreditNote(n.id)}>{n.print_count ? 'Reprint' : 'Print'}</Button> : null) },
           ]} />
         </Card>
       )}

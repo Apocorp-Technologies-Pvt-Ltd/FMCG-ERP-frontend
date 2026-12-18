@@ -262,6 +262,9 @@ export function OrderBadge({ order, label }) {
   if (order.approval === 'awaiting' && order.status !== 'cancelled') {
     return <span className="badge s-awaiting" title="Over the customer's credit limit: waits for the owner's approval">Needs approval</span>
   }
+  if (order.short && order.status === 'delivered') {          // the customer took less (a credit note brought the bill down)
+    return <StatusBadge status={order.status} label={`${label || 'Delivered'} – short`} />
+  }
   return <StatusBadge status={order.status} label={label} />
 }
 

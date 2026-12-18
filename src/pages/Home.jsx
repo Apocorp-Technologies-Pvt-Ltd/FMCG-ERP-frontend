@@ -30,7 +30,12 @@ export default function Home() {
       <PageHead title={`${greeting()}, ${(user?.name || '').split(' ')[0]}`} sub={`Today · ${day(today)}`}
         actions={<>
           {delivery && <BannerButton ghost icon="truck" onClick={() => navigate('/dispatch')}>Dispatch</BannerButton>}
-          {can('sales.add_salesorder') && <BannerButton icon="plus" onClick={() => navigate('/orders/new')}>New order</BannerButton>}
+          {/* a new order that starts as our delivery / the customer's pickup (the Delivery box on the order page) */}
+          {can('sales.add_salesorder') && <>
+            <BannerButton ghost icon="pin" onClick={() => navigate('/orders/new?type=delivery')}>Our delivery</BannerButton>
+            <BannerButton ghost icon="box" onClick={() => navigate('/orders/new?type=pickup')}>Customer pickup</BannerButton>
+            <BannerButton icon="plus" onClick={() => navigate('/orders/new')}>New order</BannerButton>
+          </>}
         </>} />
 
       {home.error && <div style={{ marginBottom: 16 }}><ErrorNote error={home.error} onRetry={home.reload} /></div>}
