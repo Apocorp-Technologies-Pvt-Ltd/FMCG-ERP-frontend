@@ -50,11 +50,11 @@ async function renew() {
       body: JSON.stringify({ refresh: tokens.refresh }),
     })
       .then(async (res) => {
-        if (!res.ok) return false
+        if (res.status === 401) return false               // refused: sign in again
+        if (!res.ok) throw new Error('not renewed')        // the server is restarting or busy: not a refusal, stay signed in
         setTokens(await res.json())
         return true
       })
-      .catch(() => false)
       .finally(() => { renewing = null })
   }
   return renewing
@@ -92,9 +92,24 @@ export async function api(path, options = {}) {
   return data
 }
 
-export const get = (path) => api(path)
-export const post = (path, body = {}) => api(path, { method: 'POST', body })
-export const patch = (path, body) => api(path, { method: 'PATCH', body })
+// Two parts of the screen asking for the same thing at the same moment (Home and the menu's counts) share one request.
+// Any change forgets the requests under way, so a screen that reloads after saving never gets an answer from before it.
+const asking = new Map()
+
+export function get(path) {
+  if (!asking.has(path)) {
+    const answer = api(path).finally(() => { if (asking.get(path) === answer) asking.delete(path) })
+    asking.set(path, answer)
+  }
+  return asking.get(path)
+}
+
+const change = (path, options) => {
+  asking.clear()
+  return api(path, options).finally(() => asking.clear())
+}
+export const post = (path, body = {}) => change(path, { method: 'POST', body })
+export const patch = (path, body) => change(path, { method: 'PATCH', body })
 
 /** Downloads a file (Excel / PDF export) with the sign-in token. */
 export async function download(path, filename) {

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './app/auth'
 import { PrintProvider } from './app/printing'
@@ -9,24 +9,53 @@ import Login from './pages/Login'
 import Home from './pages/Home'
 import OrderEntry from './pages/OrderEntry'
 
-// the counter's everyday screens load at once; the rest load the first time they are opened
-const Orders = lazy(() => import('./pages/Orders'))
-const OrderDetail = lazy(() => import('./pages/OrderDetail'))
-const Dispatch = lazy(() => import('./pages/Dispatch'))
-const TripDetail = lazy(() => import('./pages/TripDetail'))
-const Customers = lazy(() => import('./pages/Customers'))
-const CustomerForm = lazy(() => import('./pages/CustomerForm'))
-const Payments = lazy(() => import('./pages/Payments'))
-const Expenses = lazy(() => import('./pages/Expenses'))
-const Products = lazy(() => import('./pages/Products'))
-const Fleet = lazy(() => import('./pages/Fleet'))
-const Employees = lazy(() => import('./pages/Employees'))
-const Reports = lazy(() => import('./pages/Reports'))
-const Settings = lazy(() => import('./pages/Settings'))
+// the counter's everyday screens load at once; the rest follow quietly once the first screen is up, so opening one never
+// waits for a download
+const files = {
+  Orders: () => import('./pages/Orders'),
+  OrderDetail: () => import('./pages/OrderDetail'),
+  Dispatch: () => import('./pages/Dispatch'),
+  TripDetail: () => import('./pages/TripDetail'),
+  Customers: () => import('./pages/Customers'),
+  CustomerForm: () => import('./pages/CustomerForm'),
+  Payments: () => import('./pages/Payments'),
+  Expenses: () => import('./pages/Expenses'),
+  Products: () => import('./pages/Products'),
+  Fleet: () => import('./pages/Fleet'),
+  Employees: () => import('./pages/Employees'),
+  Reports: () => import('./pages/Reports'),
+  Settings: () => import('./pages/Settings'),
+}
+const Orders = lazy(files.Orders)
+const OrderDetail = lazy(files.OrderDetail)
+const Dispatch = lazy(files.Dispatch)
+const TripDetail = lazy(files.TripDetail)
+const Customers = lazy(files.Customers)
+const CustomerForm = lazy(files.CustomerForm)
+const Payments = lazy(files.Payments)
+const Expenses = lazy(files.Expenses)
+const Products = lazy(files.Products)
+const Fleet = lazy(files.Fleet)
+const Employees = lazy(files.Employees)
+const Reports = lazy(files.Reports)
+const Settings = lazy(files.Settings)
+
+let fetched = false
+function fetchPages() {
+  if (fetched) return
+  fetched = true
+  Object.values(files).forEach((load) => load().catch(() => {}))      // no connection: it loads when opened, as before
+}
 
 function SignedIn() {
   const { ready, user } = useAuth()
   const location = useLocation()
+  const signedIn = ready && !!user
+  useEffect(() => {
+    if (!signedIn) return undefined
+    const t = setTimeout(fetchPages, 1500)
+    return () => clearTimeout(t)
+  }, [signedIn])
   if (!ready) return <div style={{ paddingTop: '30vh' }}><Loading label="Opening…" /></div>
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />
   return <Shell />
