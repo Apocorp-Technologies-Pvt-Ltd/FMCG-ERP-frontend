@@ -1,5 +1,5 @@
 // pages/Employees.jsx — staff money can be sent to (not app logins). Money sent to a staff member's account is
-// tracked under "money with staff" (Payments page) until they hand it to the owner, the same as a driver. Owner only.
+// tracked under "Money with staff" until they hand it to the owner, the same as a driver. Owner only.
 import { useState } from 'react'
 import { useAuth } from '../app/auth'
 import { Button, Card, DataTable, ErrorNote, Input, Modal, PageHead, Switch, useLoad, useToast } from '../app/ui'

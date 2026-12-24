@@ -19,6 +19,7 @@ const files = {
   Customers: () => import('./pages/Customers'),
   CustomerForm: () => import('./pages/CustomerForm'),
   Payments: () => import('./pages/Payments'),
+  StaffMoney: () => import('./pages/StaffMoney'),
   Expenses: () => import('./pages/Expenses'),
   Products: () => import('./pages/Products'),
   Fleet: () => import('./pages/Fleet'),
@@ -33,6 +34,7 @@ const TripDetail = lazy(files.TripDetail)
 const Customers = lazy(files.Customers)
 const CustomerForm = lazy(files.CustomerForm)
 const Payments = lazy(files.Payments)
+const StaffMoney = lazy(files.StaffMoney)
 const Expenses = lazy(files.Expenses)
 const Products = lazy(files.Products)
 const Fleet = lazy(files.Fleet)
@@ -115,7 +117,8 @@ const router = createBrowserRouter([
         { path: '/dispatch', element: page(Dispatch) },
         { path: '/dispatch/trips/:id', element: page(TripDetail) },
       ], 'dispatch'),
-      need(['ledger.view_payment', 'ledger.hand_over_payment'], 'see payments', [{ path: '/payments', element: page(Payments) }], 'payments'),
+      need(['ledger.view_payment'], 'see payments', [{ path: '/payments', element: page(Payments) }], 'payments'),
+      need(['ledger.hand_over_payment'], 'see money with staff', [{ path: '/staff-money', element: page(StaffMoney) }], 'payments'),
       need(EXPENSE_PERMS, 'see expenses', [{ path: '/expenses', element: page(Expenses) }], 'expenses'),
       need(REPORT_PERMS, 'see reports', [{ path: '/reports', element: page(Reports) }], 'reports'),
       need(['masters.view_product'], 'see the products page', [{ path: '/products', element: page(Products) }]),

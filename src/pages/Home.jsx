@@ -53,7 +53,7 @@ export default function Home() {
           {k.awaiting_approval !== undefined && <StatCard label="Waiting for approval" value={k.awaiting_approval} tone={k.awaiting_approval ? 'bad' : ''}
             sub="orders over the credit limit" onClick={seeOrders ? () => navigate('/orders?status=awaiting_approval') : undefined} />}
           {k.with_staff !== undefined && <StatCard label="Money with staff" value={rs(k.with_staff)} tone={Number(k.with_staff) > 0 ? 'warn' : ''} sub={num(k.owed_to_staff) > 0 ? `${isOwner ? 'you owe' : 'owed to'} staff ${rs(k.owed_to_staff)}` : isOwner ? 'not yet handed to you' : 'not yet with the owner'}
-            onClick={() => navigate('/payments')} />}
+            onClick={() => navigate('/staff-money')} />}
           {k.expenses_month !== undefined && <StatCard label="Expenses this month" value={rs(k.expenses_month)} sub="diesel, vendors and the rest"
             onClick={() => navigate('/expenses')} />}
           <StatCard label="Cans with customers" value={k.cans_out} sub="returnable cans out" onClick={can('reports.view_cans_report') ? () => navigate('/reports?r=cans') : undefined} />

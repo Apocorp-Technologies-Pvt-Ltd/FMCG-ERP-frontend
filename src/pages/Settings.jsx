@@ -22,7 +22,8 @@ const ACTIONS = {
   short_delivery: 'Recorded a short delivery (credit note)',
   van_extra_set: 'Changed the extra on a van', van_sale: 'Recorded extra given from the van (add-on order)',
   trip_closed: 'Counted the van back and closed a trip',
-  handover_voided: 'Cancelled a hand-over / pay-back', money_paid_back: 'Paid money back to staff', expense_added: 'Recorded an expense', expense_voided: 'Cancelled an expense',
+  handover_voided: 'Cancelled a hand-over / pay-back', money_paid_back: 'Paid money back to staff',
+  money_given: 'Gave money to staff', expense_added: 'Recorded an expense', expense_voided: 'Cancelled an expense',
   expense_category_added: 'Added an expense category', expense_category_changed: 'Changed an expense category',
 }
 const SETTING_FIELDS = ['name', 'address', 'mobile', 'email', 'logo', 'logo_has_name', 'letterhead', 'brand_name', 'fssai_no', 'fssai_expiry', 'gstin', 'state_code',

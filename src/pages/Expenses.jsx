@@ -1,137 +1,16 @@
 // pages/Expenses.jsx — the expense book: diesel, repairs, vendors, rent and the rest, with a photo of the bill and
 // where the money came from: office cash, bank, UPI, or a staff member or driver — which comes off what that person
-// holds; more than they hold came from their own pocket, and the business then owes it to them (Payments → Money with
-// staff → Pay back). Expenses are never deleted: a wrong one is cancelled with a reason, and the person's balance goes
+// holds; more than they hold came from their own pocket, and the business then owes it to them (Money with staff →
+// Pay back). Expenses are never deleted: a wrong one is cancelled with a reason, and the person's balance goes
 // back.
 import { useState } from 'react'
+import AddExpense, { PAID_FROM } from '../app/AddExpense'
 import { useAuth } from '../app/auth'
 import Icon from '../app/icons'
-import { Button, Card, DataTable, Empty, ErrorNote, Input, Modal, PageHead, Pager, PeriodBar, ReasonModal, SearchInput, Segmented, Select,
+import { Button, Card, DataTable, Empty, ErrorNote, Input, Modal, PageHead, Pager, PeriodBar, ReasonModal, SearchInput, Select,
   StatCard, Switch, useDebounced, useLoad, useToast } from '../app/ui'
 import { get, patch, post, qs } from '../lib/api'
-import { day, decimalInput, isoToday, num, periodPresets, rupees } from '../lib/format'
-
-const PAID_FROM = [
-  { value: 'office', label: 'Office cash' },
-  { value: 'bank', label: 'Bank' },
-  { value: 'upi', label: 'UPI / GPay' },
-  { value: 'staff', label: 'Staff / driver' },
-]
-const BILL_LIMIT = 500000          // characters of the data URL (the server takes a picture of up to 400 KB)
-
-/** A phone photo of a bill → a JPEG data URL small enough to send (long side at most 1600 px, quality stepped down). */
-function shrinkPhoto(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('Could not read that file.'))
-    reader.onload = () => {
-      const img = new Image()
-      img.onerror = () => reject(new Error('That file is not a picture. Take a photo of the bill or choose a picture.'))
-      img.onload = () => {
-        let side = 1600
-        for (let tries = 0; tries < 8; tries += 1) {
-          const scale = Math.min(1, side / Math.max(img.width, img.height))
-          const canvas = document.createElement('canvas')
-          canvas.width = Math.max(1, Math.round(img.width * scale))
-          canvas.height = Math.max(1, Math.round(img.height * scale))
-          const ctx = canvas.getContext('2d')
-          ctx.fillStyle = '#fff'                       // a transparent PNG gets a white page, not a black one
-          ctx.fillRect(0, 0, canvas.width, canvas.height)
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-          const url = canvas.toDataURL('image/jpeg', tries < 3 ? 0.8 - tries * 0.1 : 0.6)
-          if (url.length <= BILL_LIMIT) { resolve(url); return }
-          if (tries >= 2) side = Math.round(side * 0.8)
-        }
-        reject(new Error('That picture is too big even after shrinking. Take the photo again a little closer.'))
-      }
-      img.src = reader.result
-    }
-    reader.readAsDataURL(file)
-  })
-}
-
-function AddExpense({ categories, onClose, onSaved }) {
-  const { can, isOwner } = useAuth()
-  const holders = useLoad(() => get('/expenses/holders/'), [])
-  const firstCategory = categories.find((c) => c.is_active)?.id
-  const [f, setF] = useState({ spent_on: isoToday(), amount: '', category: firstCategory ? String(firstCategory) : '', paid_to: '',
-    paid_from: 'office', holder: '', reference: '', note: '', bill: '' })
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const set = (key, value) => setF((x) => ({ ...x, [key]: value }))
-  const people = holders.data || []
-  // a counter person without "record what someone else paid" sees only themselves; pick it for them
-  const holder = f.holder || (people.length === 1 && !can('ledger.pay_from_others') ? people[0].value : '')
-  const chosen = people.find((p) => p.value === holder)
-  const who = chosen ? chosen.label.replace(/ \((Driver|Counter)\)$/, '') : ''
-  const before = num(chosen?.balance)
-  const after = before - num(f.amount)
-  const payerNote = !chosen ? 'The driver or counter person who paid — from the money they collected, or from their own pocket.'
-    : after >= 0 ? `${who} holds ${rupees(before)} from collections — this comes off it (${rupees(after)} left).`
-      : `${before > 0 ? `${who} holds ${rupees(before)}; the rest` : 'This'} is from their own pocket — after saving, you owe ${who} ${rupees(-after)}.`
-  const err = (key) => error?.errors?.[key]
-  const pickBill = async (e) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try { set('bill', await shrinkPhoto(file)) } catch (x) { setError(x) }
-  }
-  const save = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      onSaved(await post('/expenses/', { ...f, holder: f.paid_from === 'staff' ? holder : '' }))
-    } catch (e) {
-      setError(e)
-      setBusy(false)
-    }
-  }
-  const ready = num(f.amount) > 0 && f.category && f.paid_to.trim().length >= 2 && (f.paid_from !== 'staff' || holder)
-  const activeCategories = categories.filter((c) => c.is_active)
-  return (
-    <Modal title="Add expense" sub="Money spent on the business — diesel, repairs, a vendor, rent …" size="wide" onClose={onClose} busy={busy} footer={<>
-      <Button onClick={onClose} disabled={busy}>Cancel</Button>
-      <Button kind="primary" busy={busy} disabled={!ready} onClick={save}>Save expense</Button>
-    </>}>
-      <div className="form-grid" style={{ paddingTop: 6 }}>
-        <Input label="Amount" required inputMode="decimal" value={f.amount} onChange={(e) => set('amount', decimalInput(e.target.value, 2))}
-          error={err('amount')} placeholder="0.00" />
-        <Input label="Date" required type="date" value={f.spent_on} max={isoToday()} onChange={(e) => set('spent_on', e.target.value || isoToday())}
-          error={err('spent_on')} />
-        <Select label="Spent on" required value={f.category} onChange={(e) => set('category', e.target.value)} error={err('category')}
-          options={activeCategories.map((c) => ({ value: String(c.id), label: c.name }))} placeholder="Choose…" />
-        <Input label="Paid to" required value={f.paid_to} maxLength={100} onChange={(e) => set('paid_to', e.target.value)} error={err('paid_to')}
-          placeholder="Vendor, shop or person" />
-        <div className="span-2">
-          <div className="section-label">Paid from</div>
-          <Segmented value={f.paid_from} onChange={(v) => set('paid_from', v)} options={PAID_FROM} ariaLabel="Paid from" />
-        </div>
-        {f.paid_from === 'staff' && (
-          <Select label="Paid by" required fieldClass="span-2" value={holder} onChange={(e) => set('holder', e.target.value)}
-            error={err('holder')} hint={payerNote}
-            placeholder={holders.loading ? 'Loading…' : 'Choose the person'}
-            options={people.map((p) => ({ value: p.value, label: `${p.label} — ${num(p.balance) < 0
-              ? `you owe ${rupees(-num(p.balance), { decimals: false })}` : `holds ${rupees(p.balance, { decimals: false })}`}` }))} />
-        )}
-        <Input label="Bill no. / UPI ref" value={f.reference} maxLength={60} onChange={(e) => set('reference', e.target.value)} />
-        <Input label="Note" value={f.note} maxLength={200} onChange={(e) => set('note', e.target.value)}
-          placeholder={f.paid_from === 'staff' && isOwner ? 'e.g. told on the phone to pay it' : ''} />
-        <div className="span-2">
-          <div className="section-label">Photo of the bill</div>
-          <div className="row wrap" style={{ gap: 16 }}>
-            {f.bill && <div className="logo-preview"><img src={f.bill} alt="Bill" /></div>}
-            <label className="btn btn-outline"><Icon name="camera" />{f.bill ? 'Take again' : 'Take photo / choose'}
-              <input type="file" accept="image/*" capture="environment" onChange={pickBill} hidden />
-            </label>
-            {f.bill && <Button kind="ghost" onClick={() => set('bill', '')}>Remove</Button>}
-          </div>
-          {err('bill') && <div className="field-error">{err('bill')}</div>}
-        </div>
-      </div>
-      {error && !Object.keys(error.errors || {}).length && <div style={{ marginTop: 14 }}><ErrorNote error={error} /></div>}
-    </Modal>
-  )
-}
+import { day, num, periodPresets, rupees } from '../lib/format'
 
 function BillPhoto({ expense, onClose }) {
   const bill = useLoad(() => get(`/expenses/${expense.id}/bill/`), [expense.id])
@@ -207,7 +86,7 @@ export default function Expenses() {
   const reloadAll = () => { list.reload(); summary.reload() }
   const s = summary.data
   const source = (key) => num(s?.by_source.find((r) => r.paid_from === key)?.amount)
-  // office cash also pays back staff and drivers for bills they paid (Payments → Pay back): counted here only when no
+  // office cash also pays back staff and drivers for bills they paid (Money with staff → Pay back): counted here only when no
   // category, search or other source is chosen (a pay-back has none of those)
   const paidBack = !filters.category && !words && ['', 'office'].includes(filters.paid_from) ? num(s?.office_paid_back) : 0
   const officeBills = source('office')
@@ -267,7 +146,7 @@ export default function Expenses() {
         <Pager page={page} count={list.data?.count} onPage={setPage} />
       </Card>
 
-      {adding && categories.data && <AddExpense categories={categories.data} onClose={() => setAdding(false)} onSaved={(e) => {
+      {adding && <AddExpense onClose={() => setAdding(false)} onSaved={(e) => {
         setAdding(false)
         toast(`${e.number} saved — ${rupees(e.amount)} to ${e.paid_to}${e.holder_name ? `, paid by ${e.holder_name}` : ''}.`)
         reloadAll()
