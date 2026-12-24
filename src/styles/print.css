@@ -169,7 +169,18 @@ table.ch-items { width: 100%; border-collapse: collapse; }
 .sheet-table th small { font-weight: 500; opacity: .85; }
 .sheet-table td { height: 8.5mm; vertical-align: middle; }
 .sheet-table td.small { font-size: .85em; }
-.sheet-table .fill { width: 13mm; }
+/* the name column is only as wide as the longest name; the room that frees goes to the money columns, most of it to Paid
+   and N. Bal. CD / CE (cans, written in by hand) are half a flavour column each. */
+.sheet-table .name { width: 1%; min-width: 26mm; }
+.sheet-table .nowrap { white-space: nowrap; }
+.sheet-table .long { min-width: 42mm; }                        /* a very long name goes on two lines */
+.sheet-table .flavour { width: 10mm; }
+.sheet-table .fill { width: 19mm; }
+.sheet-table .cans { width: 5mm; padding-left: 0; padding-right: 0; }
+.sheet-table.tight .fill { width: 15mm; }
+.sheet-table.tight .long { min-width: 36mm; }
+.sheet-table.tightest .fill { width: 12mm; }
+.sheet-table.tightest .long, .sheet-table.tightest .nowrap { min-width: 30mm; white-space: normal; }
 .sheet-table tr.spare td { height: 7mm; }
 .sheet-table thead { display: table-header-group; }          /* the headings again on every page */
 .sheet-table tr { break-inside: avoid; page-break-inside: avoid; }

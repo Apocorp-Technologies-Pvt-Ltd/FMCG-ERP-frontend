@@ -402,15 +402,18 @@ const sheetMoney = (v) => {
   return n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })
 }
 
-/** The driver's delivery sheet: one line per order, the litres of each flavour in its own column, cans, AMT (bill +
- *  can deposit), P. BAL (the customer's other dues), TOTAL to collect, then PAID / N. BAL / CANS BACK for the driver to
- *  fill in — like the client's paper sheet. The lines come in the order the orders were ticked, one plain list: no
- *  grouping by area (17 Dec 2026, client's wish); each line names its area. Spare numbered lines for notes. */
+/** The driver's delivery sheet: one line per order, the litres of each flavour in its own column, AMT (bill + can
+ *  deposit), P. BAL (the customer's other dues), TOTAL to collect, then PAID / N. BAL and the narrow CD / CE (cans) for
+ *  the driver to fill in — like the client's paper sheet. The lines come in the order the orders were ticked, one plain
+ *  list (17 Dec 2026, client's wish). A line names only the customer, in a column as wide as the longest name: no area,
+ *  invoice or challan number (24 Dec 2026, client's wish). Spare numbered lines for notes. */
 export function DeliverySheetDoc({ data }) {
   const d = data
   const cols = d.columns
-  const fillIn = <><td /><td /></>                  // PAID, N. BAL: the driver writes them in
+  const fillIn = <><td /><td /><td /><td /></>      // PAID, N. BAL, CD, CE: the driver writes them in
   const spare = Math.max(3, 18 - d.rows.length)
+  const flavours = cols.length + (d.has_other ? 1 : 0)       // many flavours: the sheet tightens to stay on the page
+  const fit = flavours > 6 ? ' tightest' : flavours > 5 ? ' tight' : ''
   return (
     <div className="doc paper-A4 sheet" style={docColor(data.print)}>
       <section className="doc-page">
@@ -422,23 +425,22 @@ export function DeliverySheetDoc({ data }) {
           <span>Temperature</span><span>{d.temperature !== null && d.temperature !== undefined ? `${qty(d.temperature)} °C` : '______ °C'}</span>
           {d.instructions && <><span>Instructions</span><span>{d.instructions}</span></>}
         </div>
-        <table className="doc-table sheet-table">
+        <table className={`doc-table sheet-table${fit}`}>
           <thead>
             <tr>
-              <th className="c">Sr</th><th>Name</th>
-              {cols.map((c) => <th key={c.product} className="c" title={c.name}>{c.label}{c.unit && <small> {c.unit}</small>}</th>)}
+              <th className="c">Sr</th><th className="name">Name</th>
+              {cols.map((c) => <th key={c.product} className="c flavour" title={c.name}>{c.label}{c.unit && <small> {c.unit}</small>}</th>)}
               {d.has_other && <th>Other</th>}
               <th className="r">Amt</th><th className="r">P. Bal</th><th className="r">Total</th>
-              <th className="fill">Paid</th><th className="fill">N. Bal</th>
+              <th><div className="fill">Paid</div></th><th><div className="fill">N. Bal</div></th>
+              <th className="c cans">CD</th><th className="c cans">CE</th>
             </tr>
           </thead>
           <tbody>
             {d.rows.map((r) => (
               <tr key={`${r.sr}-${r.order_number}`}>
                 <td className="c">{r.sr}</td>
-                <td><b>{r.customer}</b>
-                  <span className="sub">{[r.area, r.invoice_number, r.challan_number, r.attempt > 1 && `attempt ${r.attempt}`]
-                    .filter(Boolean).join(' · ')}</span></td>
+                <td className={r.customer.length > 26 ? 'long' : 'nowrap'}><b>{r.customer}</b></td>
                 {cols.map((c) => <td key={c.product} className="c">{r.qty[c.product] || ''}</td>)}
                 {d.has_other && <td className="small">{r.other}</td>}
                 <td className="r">{sheetMoney(r.amount)}{Number(r.paid_before) > 0 && <span className="sub">paid {sheetMoney(r.paid_before)}</span>}</td>
@@ -460,8 +462,7 @@ export function DeliverySheetDoc({ data }) {
               <td /><td><b>Total</b>  ·  {d.rows.length} order{d.rows.length === 1 ? '' : 's'}</td>
               {cols.map((c) => <td key={c.product} className="c"><b>{d.totals.qty[c.product] || ''}</b></td>)}
               {d.has_other && <td />}
-              <td /><td /><td />
-              <td /><td />
+              <td /><td /><td />{fillIn}
             </tr>
             {d.extra && <>
               {/* van stock (17 Dec 2026): mix with no buyer yet, and the load for whoever loads the van */}
@@ -469,13 +470,13 @@ export function DeliverySheetDoc({ data }) {
                 <td /><td>Extra on van (no buyer yet){d.extra.cans ? `  ·  ${d.extra.cans} can${d.extra.cans === 1 ? '' : 's'}` : ''}</td>
                 {cols.map((c) => <td key={c.product} className="c">{d.extra.qty[c.product] || ''}</td>)}
                 {d.has_other && <td className="small">{d.extra.other}</td>}
-                <td /><td /><td /><td /><td />
+                <td /><td /><td />{fillIn}
               </tr>
               <tr className="sheet-total">
                 <td /><td><b>Load</b>  ·  orders + extra{d.load.cans ? `  ·  ${d.load.cans} full can${d.load.cans === 1 ? '' : 's'}` : ''}</td>
                 {cols.map((c) => <td key={c.product} className="c"><b>{d.load.qty[c.product] || ''}</b></td>)}
                 {d.has_other && <td />}
-                <td /><td /><td /><td /><td />
+                <td /><td /><td />{fillIn}
               </tr>
             </>}
           </tfoot>
