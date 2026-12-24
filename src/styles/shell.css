@@ -78,8 +78,9 @@
 .quickbar button { border: none; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .quickbar button[aria-current='page'] { color: var(--primary); }
 
-/* tablet sideways: rail; the full menu slides over the page */
-.app.mode-rail .sb.is-open { position: fixed; left: 0; top: 0; bottom: 0; width: 250px; min-width: 250px; box-shadow: 0 0 40px rgba(0, 0, 0, .4); }
+/* tablet sideways: the rail lies over its placeholder, so opening and closing the full menu never moves the page */
+.app.mode-rail .sb { position: fixed; left: 0; top: 0; bottom: 0; }
+.app.mode-rail .sb.is-open { width: 250px; min-width: 250px; box-shadow: 0 0 40px rgba(0, 0, 0, .4); }
 .app.mode-rail .sb-placeholder { width: 68px; min-width: 68px; flex-shrink: 0; }
 
 /* upright tablet / phone: drawer + bottom bar */
